@@ -1,0 +1,13 @@
+import { z } from 'zod';
+import { batchActionSchema } from './manufacturing.js';
+import { quantitySchema,decimalSchema } from './catalog.js';
+const id=z.uuid();
+export const transferInputSchema=batchActionSchema.extend({batchId:id,quantity:quantitySchema}).strict();
+export const storeReceiptInputSchema=batchActionSchema.extend({quantity:quantitySchema,location:z.string().trim().min(1).max(200),receivedAt:z.iso.datetime({offset:true}).transform(v=>new Date(v).toISOString()),discrepancyReason:z.string().trim().min(1).max(4000).nullable()}).strict();
+export const warehouseOptionsSchema=z.array(z.object({batchId:id,reference:z.string(),product:z.string(),released:quantitySchema,transferable:decimalSchema,unit:z.string()}).strict());
+export const transferListSchema=z.array(z.object({id,reference:z.string(),batchReference:z.string(),orderReference:z.string(),product:z.string(),quantity:quantitySchema,status:z.string(),lotId:id,lotReference:z.string()}).strict());
+export const warehouseLotSchema=z.object({id,reference:z.string(),batchId:id,batchReference:z.string(),orderId:id,orderReference:z.string(),product:z.string(),unit:z.string(),released:quantitySchema,received:decimalSchema,onHand:decimalSchema,reserved:decimalSchema,available:decimalSchema,releaseId:id,receipts:z.array(z.object({id,reference:z.string(),transferId:id,quantity:quantitySchema,location:z.string(),receivedAt:z.iso.datetime(),actor:z.string(),discrepancyReason:z.string().nullable()}).strict()),movements:z.array(z.object({id,reference:z.string(),kind:z.string(),quantityDelta:decimalSchema,createdAt:z.iso.datetime(),actor:z.string(),reason:z.string()}).strict())}).strict();
+export const transferViewSchema=z.object({id,reference:z.string(),status:z.string(),quantity:quantitySchema,received:decimalSchema,remaining:decimalSchema,requestedBy:z.string(),createdAt:z.iso.datetime(),lot:warehouseLotSchema}).strict();
+export type TransferInput=z.infer<typeof transferInputSchema>;
+export type StoreReceiptInput=z.infer<typeof storeReceiptInputSchema>;
+export type TransferView=z.infer<typeof transferViewSchema>;

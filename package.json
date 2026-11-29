@@ -1,0 +1,41 @@
+{
+  "name": "yascai-smarterp",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "engines": { "node": ">=24.0.0 <25", "npm": ">=11" },
+  "scripts": {
+    "setup": "node scripts/setup-env.mjs",
+    "test:smoke": "node scripts/smoke.mjs",
+    "test:auth-smoke": "node scripts/auth-smoke.mjs",
+    "test:catalog-smoke": "node scripts/catalog-smoke.mjs",
+    "test:db": "npm run db:generate && npm run test:db -w @yascai/api",
+    "seed:dev": "npm run build -w @yascai/shared && npm run db:generate && npm run seed:dev -w @yascai/api",
+    "seed:catalog": "npm run build -w @yascai/shared && npm run db:generate && npm run seed:catalog -w @yascai/api",
+    "dev:prepare": "npm run build -w @yascai/shared && npm run db:generate && npm run build -w @yascai/api",
+    "dev": "npm run dev:prepare && concurrently --kill-others --names shared,api,web \"npm run dev -w @yascai/shared\" \"npm run dev -w @yascai/api\" \"npm run dev -w @yascai/web\"",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "npm run build -w @yascai/shared && npm run db:generate && npm run typecheck --workspaces --if-present",
+    "test": "npm run build -w @yascai/shared && npm run db:generate && npm run test --workspaces --if-present",
+    "build": "npm run build -w @yascai/shared && npm run db:generate && npm run build -w @yascai/api && npm run build -w @yascai/web",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "db:generate": "npm run db:generate -w @yascai/api",
+    "db:validate": "npm run db:validate -w @yascai/api",
+    "db:migrate": "npm run db:migrate -w @yascai/api",
+    "db:status": "npm run db:status -w @yascai/api"
+  },
+  "overrides": {
+    "effect": "3.22.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "globals": "^16.5.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.48.0"
+  }
+}

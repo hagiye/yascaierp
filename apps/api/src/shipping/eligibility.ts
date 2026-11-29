@@ -1,0 +1,12 @@
+import { ConflictException } from '@nestjs/common';
+import type { OrderTx } from '../orders/transaction.js';
+import { D,zero } from '../materials/calculation.js';
+export async function eligibleReceipt(tx:OrderTx,id:string){
+ const r=await tx.preDeliveryReceipt.findUnique({where:{id},include:{transfer:{include:{lot:{include:{unit:true,release:{include:{finalProduction:true}},batch:{include:{orderItem:{include:{order:true,product:true}}}}}}}},shipmentItem_receipt:{where:{shipment:{status:'CONFIRMED'}}},finishedStockMovement_receipt:{where:{kind:'RECEIPT'}}}});
+ if(!r||!r.transfer.workflowManaged||!['PARTIALLY_RECEIVED','RECEIVED'].includes(r.transfer.status))throw new ConflictException('Actual controlled Store receipt is required');const lot=r.transfer.lot;const b=lot.batch;const q=lot.release;
+ if(!b.initializedAt||b.status!=='RELEASED'||q.decision!=='APPROVE'||!q.finalProduction||q.finalProduction.batchId!==b.id||!q.quantity.eq(lot.quantity)||!q.quantity.eq(b.finishedQuantity??'0')||q.finalProduction.productLotReference!==lot.reference||lot.unitId!==b.unitId||lot.unitId!==b.orderItem.unitId||!r.finishedStockMovement_receipt.some(m=>m.lotId===lot.id&&m.actorId===r.receivedById&&m.quantityDelta.eq(r.quantity)))throw new ConflictException('Released quantity, identity, receipt movement and batch/order traceability must match');
+ const returns=await tx.shipmentReturnLine.findMany({where:{shipmentItem:{receiptId:id}},include:{receipt:true}});const availableSince=returns.reduce((date,line)=>line.receipt.returnedAt>date?line.receipt.returnedAt:date,r.receivedAt);
+ const consumed=r.shipmentItem_receipt.reduce((n,i)=>n.plus(i.quantity.toFixed()),zero());const available=D.max(0,D.min(r.quantity.minus(consumed),lot.onHandQuantity.minus(lot.reservedQuantity)));return {receipt:r,lot,batch:b,available,availableSince};
+}
+export async function shippedQuantity(tx:OrderTx,orderItemId:string){return (await tx.shipmentItem.aggregate({where:{orderItemId,shipment:{status:'CONFIRMED'}},_sum:{quantity:true}}))._sum.quantity??zero();}
+export async function fulfillmentStatus(tx:OrderTx,orderId:string){const items=await tx.orderItem.findMany({where:{orderId}});let any=false,all=items.length>0;for(const item of items){const quantity=await shippedQuantity(tx,item.id);if(quantity.gt(item.quantity))throw new ConflictException('Shipment exceeds confirmed order quantity');if(quantity.gt(0))any=true;if(!quantity.eq(item.quantity))all=false;}return all?'SHIPPED' as const:any?'PARTIALLY_SHIPPED' as const:'ACCEPTED' as const;}

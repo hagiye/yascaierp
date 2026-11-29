@@ -1,0 +1,43 @@
+{
+  "name": "@yascai/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --kill-others \"tsc --watch\" \"node --watch --env-file=.env dist/main.js\"",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit && tsc --project tsconfig.test.json",
+    "test": "tsx --tsconfig tsconfig.test.json --test test/*.test.ts",
+    "test:db": "tsx --tsconfig tsconfig.test.json --test test/database/*.test.ts",
+    "seed:dev": "tsx --tsconfig tsconfig.test.json scripts/seed-dev.ts",
+    "seed:catalog": "tsx --tsconfig tsconfig.test.json scripts/seed-catalog.ts",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate": "prisma migrate deploy",
+    "db:status": "prisma migrate status"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.9",
+    "@nestjs/core": "^11.1.9",
+    "@nestjs/platform-express": "^11.1.9",
+    "@nestjs/config": "^4.0.2",
+    "@prisma/client": "7.10.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@yascai/shared": "*",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.3",
+    "dotenv": "^17.2.3",
+    "pg": "^8.16.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "prisma": "7.10.1",
+    "tsx": "^4.20.6",
+    "@types/node": "^24.10.1",
+    "@types/pg": "^8.15.6",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.1.4"
+  }
+}

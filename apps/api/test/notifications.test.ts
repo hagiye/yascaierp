@@ -1,0 +1,64 @@
+import 'reflect-metadata';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { notificationQuerySchema,permissionsForRoles,type Role,type SessionUser } from '@yascai/shared';
+import { OrderNotifications,visibleNotificationWhere } from '../src/orders/notifications.js';
+import { notificationPolicies,notificationPolicy } from '../src/orders/notification-policy.js';
+import type { DatabaseService } from '../src/database.service.js';
+import type { OrderTx } from '../src/orders/transaction.js';
+function actor(roles:Role[]):SessionUser{return {id:randomUUID(),displayName:'DEMO/UNAPPROVED',email:'demo@example.invalid',developmentOnly:true,roles,permissions:permissionsForRoles(roles)};}
+type Row={id:string;eventType:string;createdAt:Date;payload:object;status?:string;entityId:string};
+function harness(roles:Role[],mutedDepartments:string[]=[]){
+ const user=actor(roles),events:Row[]=[],notifications:Record<string,unknown>[]=[],updates:Record<string,unknown>[]=[];
+ let fail=false;
+ const tx={outboxEvent:{
+  create:async({data}:{data:Row})=>{const e={...data,id:randomUUID(),createdAt:new Date()};events.push(e);return e;},
+  findUnique:async({where}:{where:{deduplicationKey:string}})=>events.find(e=>(e as Row&{deduplicationKey:string}).deduplicationKey===where.deduplicationKey),
+  findUniqueOrThrow:async()=>events[0],
+  update:async({data}:{data:Record<string,unknown>})=>{updates.push(data);return data;},
+  updateMany:async({data}:{data:Record<string,unknown>})=>{updates.push(data);return {count:1};},
+ },user:{findMany:async()=>[{...user,roleAssignment_user:roles.map(role=>({role})),notificationPreference:{mutedDepartments}}]},
+ notification:{createMany:async({data}:{data:Record<string,unknown>[]})=>{if(fail)throw new Error('DEMO/UNAPPROVED injected failure');for(const n of data)if(!notifications.some(old=>old.deduplicationKey===n.deduplicationKey))notifications.push(n);return {count:data.length};}},
+ $queryRaw:async()=>events[0]?[{id:events[0].id}]:[],
+ };
+ const client={...tx,$transaction:async(run:(tx:unknown)=>Promise<unknown>)=>run(tx)};
+ const service=new OrderNotifications({client} as unknown as DatabaseService,new ConfigService({NODE_ENV:'test'}));
+ return {service,tx:tx as unknown as OrderTx,user,events,notifications,updates,setFail:(v:boolean)=>{fail=v;}};
+}
+test('critical event policy covers QC failure, approvals, stock, planning and shipment without admin escalation',()=>{
+ for(const name of ['ORDER_CONFIRMED','MATERIAL_SHORTAGE','PURCHASE_REQUESTED','QC_FAILED','FINAL_QC_FAILED','QA_APPROVED','FINISHED_STORE_RECEIVED','SHIPMENT_CONFIRMED','FORECAST_CHANGED','PRODUCTION_PLAN_CREATED','PURCHASE_DEADLINE','IMPORT_DELAY','PROJECTED_SHORTAGE','CAPACITY_CONFLICT','REPORT_READY'])assert.ok(notificationPolicy(name),name);
+ for(const policy of Object.values(notificationPolicies)){assert.ok(policy.permissions.length);if(policy.acknowledgeHours){assert.ok(policy.escalateTo.includes('GENERAL_MANAGER'));assert.ok(!policy.escalateTo.includes('ADMIN'));}}
+ assert.equal(notificationPolicy('QC_FAILED')!.priority,'CRITICAL');assert.equal(notificationPolicy('UNKNOWN'),undefined);
+});
+test('delivery deduplicates multi-role recipients and retains missing department delivery for retry',async()=>{
+ const h=harness(['FINANCE','STORE']);
+ await h.service.publish(h.tx,{orderId:randomUUID(),transitionId:randomUUID(),reference:'DEMO/UNAPPROVED',action:'CONFIRM',actorId:h.user.id,key:randomUUID(),requestHash:'demo',version:1});
+ assert.equal(h.notifications.length,1);assert.equal(h.updates[0]!.status,'PENDING');assert.match(String(h.updates[0]!.lastError),/PRODUCTION/);
+ await h.service.retryOnce();assert.equal(h.notifications.length,1);
+ assert.equal(h.notifications[0]!.priority,'HIGH');assert.ok(h.notifications[0]!.acknowledgementDueAt instanceof Date);
+});
+test('normal preferences mute notices but cannot suppress critical QC alerts',async()=>{
+ const h=harness(['PRODUCTION'],['QC']);
+ const input={id:randomUUID(),entityType:'ProductionBatch',actorId:h.user.id,key:randomUUID(),requestHash:'demo',reason:'DEMO/UNAPPROVED',roles:[] as Role[],link:'/manufacturing'};
+ await h.service.publishWorkflow(h.tx,{...input,action:'QC_PASSED'});assert.equal(h.notifications.length,0);
+ await h.service.publishWorkflow(h.tx,{...input,key:randomUUID(),action:'QC_FAILED'});assert.equal(h.notifications.length,1);assert.equal(h.notifications[0]!.priority,'CRITICAL');
+});
+test('delivery failure marks the persisted event failed and a subsequent retry creates no duplicates',async()=>{
+ const h=harness(['PRODUCTION']);await h.service.publishWorkflow(h.tx,{id:randomUUID(),entityType:'ProductionBatch',actorId:h.user.id,key:randomUUID(),requestHash:'demo',reason:'DEMO/UNAPPROVED',action:'QC_PASSED',roles:[],link:'/manufacturing'});
+ h.setFail(true);await h.service.retryOnce();assert.ok(h.updates.some(u=>u.status==='FAILED'));
+ h.setFail(false);await h.service.retryOnce();assert.equal(h.notifications.length,1);
+});
+test('recipient scope always pins user ID and checks current roles plus module permissions',()=>{
+ const qc=actor(['QC_TECHNICIAN']),scope=visibleNotificationWhere(qc);assert.equal(scope.recipientId,qc.id);
+ const serialized=JSON.stringify(scope);assert.ok(serialized.includes('QC_FAILED'));assert.ok(!serialized.includes('PURCHASE_REQUESTED'));assert.ok(serialized.includes('QC_TECHNICIAN'));
+ assert.ok(!JSON.stringify(visibleNotificationWhere(actor([]))).includes('QC_FAILED'));
+ assert.equal(notificationQuerySchema.safeParse({recipientId:randomUUID()}).success,false);assert.equal(notificationQuerySchema.safeParse({page:0}).success,false);
+});
+test('repeated alert detection persists one outbox event per source key',async()=>{
+ const h=harness(['PROCUREMENT']);const id=randomUUID();for(let i=0;i<2;i++)await h.service.alert(h.tx,'MATERIAL_SHORTAGE',id,'MaterialRequest','/materials','DEMO/UNAPPROVED shortage',id+':10');assert.equal(h.events.length,1);assert.equal(h.notifications.length,1);
+});
+test('unknown event cannot silently commit an unsupported notification',async()=>{
+ const h=harness(['PRODUCTION']);await assert.rejects(()=>h.service.publishWorkflow(h.tx,{id:randomUUID(),entityType:'ProductionBatch',actorId:h.user.id,key:randomUUID(),requestHash:'demo',reason:'DEMO/UNAPPROVED',action:'UNKNOWN_EVENT',roles:[],link:'/manufacturing'}),/Missing notification policy/);assert.equal(h.events.length,0);
+});

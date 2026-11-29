@@ -1,0 +1,28 @@
+import { z } from 'zod';
+import { quantitySchema,productSchema } from './catalog.js';
+const id=z.uuid();const text=z.string().trim().min(1).max(4000);
+const key={idempotencyKey:id};
+export const orderStatusSchema=z.enum(['DRAFT','CONFIRMED','CLARIFICATION_REQUIRED','ACCEPTED','IN_PRODUCTION','PARTIALLY_SHIPPED','SHIPPED','CANCELLED']);
+export const orderActionSchema=z.enum(['CONFIRM','ACCEPT','REQUEST_CLARIFICATION','RESPOND_CLARIFICATION','SHIP','REVERSE']);
+const instant=z.iso.datetime({offset:true}).transform(v=>new Date(v).toISOString());
+const reference=z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9/_-]{0,63}$/);
+export const customerInputSchema=z.object({...key,code:reference,name:z.string().trim().min(1).max(200)}).strict();
+export const contractInputSchema=z.object({...key,reference:z.string().trim().min(1).max(120),approvalEvidence:text,externallyApproved:z.literal(true),documentUrl:z.url().refine(v=>v.startsWith('https://'),'Document URL must use HTTPS').nullable()}).strict();
+export const newOrderSchema=z.object({...key,reference,customerId:id,contractId:id,deliveryDueAt:instant,requirements:z.string().trim().max(4000),items:z.array(z.object({productId:id,unitId:id,quantity:quantitySchema}).strict()).min(1).max(100)}).strict();
+export const orderDecisionSchema=z.object({...key,expectedVersion:z.number().int().min(0),reason:text}).strict();
+export const orderQuerySchema=z.object({q:z.string().trim().max(120).optional(),status:orderStatusSchema.optional(),customerId:id.optional(),productId:id.optional(),dueFrom:instant.optional(),dueTo:instant.optional(),page:z.coerce.number().int().min(1).max(100000).default(1),pageSize:z.coerce.number().int().min(1).max(100).default(20)}).strict().superRefine((v,c)=>{if(v.dueFrom && v.dueTo && v.dueFrom>v.dueTo)c.addIssue({code:'custom',message:'Delivery date start must not exceed end'});});
+export const customerSchema=z.object({id,code:z.string(),name:z.string(),active:z.boolean()}).strict();
+export const contractSchema=z.object({id,customerId:id,reference:z.string(),approvalEvidence:z.string(),documentUrl:z.string().nullable(),approvedAt:z.iso.datetime(),recordedBy:z.object({id,displayName:z.string()}).strict()}).strict();
+export const orderOptionsSchema=z.object({customers:z.array(customerSchema),contracts:z.array(contractSchema),products:z.array(productSchema)}).strict();
+const orderSummaryFields={id,reference:z.string(),status:orderStatusSchema,version:z.number().int(),createdAt:z.iso.datetime(),confirmedAt:z.iso.datetime().nullable(),deliveryDueAt:z.iso.datetime(),customer:customerSchema,itemCount:z.number().int()};
+export const orderSummarySchema=z.object(orderSummaryFields).strict();
+export const orderListSchema=z.object({items:z.array(orderSummarySchema),total:z.number().int(),page:z.number().int(),pageSize:z.number().int()}).strict();
+export const orderDetailSchema=z.object({...orderSummaryFields,requirements:z.string(),contract:contractSchema,createdBy:z.object({id,displayName:z.string()}).strict(),items:z.array(z.object({id,lineNumber:z.number().int(),quantity:quantitySchema,product:z.object({id,code:z.string(),name:z.string()}).strict(),unit:z.object({id,code:z.string(),name:z.string()}).strict()}).strict()),timeline:z.array(z.object({id,createdAt:z.iso.datetime(),action:orderActionSchema,fromStatus:orderStatusSchema.nullable(),toStatus:orderStatusSchema,version:z.number().int(),reason:z.string(),actor:z.object({id,displayName:z.string()}).strict()}).strict())}).strict();
+export const orderNotificationSchema=z.object({id,title:z.string(),message:z.string(),link:z.union([z.literal('/forecasting'),z.string().regex(/^\/(orders|materials\/requests|procurement\/requests|incoming-qc\/lots|incoming-qc\/specifications|manufacturing\/batches|qc\/final\/batches|qa-release\/batches|pre-delivery\/transfers|pre-delivery\/lots|shipping\/shipments)\/[a-f0-9-]{36}$/)]),createdAt:z.iso.datetime(),readAt:z.iso.datetime().nullable()}).strict();
+export const orderNotificationsSchema=z.object({items:z.array(orderNotificationSchema),unreadCount:z.number().int(),hasMore:z.boolean()}).strict();
+export type NewOrder=z.infer<typeof newOrderSchema>;
+export type OrderDecision=z.infer<typeof orderDecisionSchema>;
+export type OrderQuery=z.infer<typeof orderQuerySchema>;
+export type OrderDetail=z.infer<typeof orderDetailSchema>;
+export type OrderOptions=z.infer<typeof orderOptionsSchema>;
+

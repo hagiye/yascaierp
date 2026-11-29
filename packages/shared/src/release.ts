@@ -1,0 +1,12 @@
+import { z } from 'zod';
+import { batchActionSchema,batchViewSchema } from './manufacturing.js';
+import { qualityViewSchema } from './quality.js';
+import { quantitySchema } from './catalog.js';
+const id=z.uuid();
+export const finalProductionInputSchema=batchActionSchema.extend({quantity:quantitySchema,completedAt:z.iso.datetime({offset:true}).transform(v=>new Date(v).toISOString()),packagingConfirmed:z.boolean(),identityConfirmed:z.boolean(),packagingReference:z.string().trim().min(1).max(200),productLotReference:z.string().trim().min(1).max(120).transform(v=>v.toUpperCase()),deviations:z.string().trim().max(4000)}).strict();
+export const releaseDecisionSchema=batchActionSchema.extend({decision:z.enum(['APPROVE','REJECT','REQUEST_CORRECTION'])}).strict();
+export const finalProductionViewSchema=z.object({id,createdAt:z.iso.datetime(),actor:z.string(),quantity:quantitySchema,completedAt:z.iso.datetime(),packagingConfirmed:z.boolean(),identityConfirmed:z.boolean(),packagingReference:z.string(),productLotReference:z.string(),deviations:z.string(),notes:z.string(),reworkId:id.nullable()}).strict();
+export const releaseViewSchema=z.object({batch:batchViewSchema,productionAllowed:z.boolean(),blockers:z.array(z.string()),finalInspection:qualityViewSchema,stageInspections:z.array(qualityViewSchema),productionRecords:z.array(finalProductionViewSchema),decisions:z.array(z.object({id,reference:z.string(),decision:z.string(),quantity:quantitySchema,reason:z.string(),actor:z.string(),reviewerId:id,createdAt:z.iso.datetime(),specificationId:id,specificationVersion:z.number().int().nullable(),finalProductionId:id.nullable(),finalAttemptId:id.nullable()}).strict())}).strict();
+export type FinalProductionInput=z.infer<typeof finalProductionInputSchema>;
+export type ReleaseDecisionInput=z.infer<typeof releaseDecisionSchema>;
+export type ReleaseView=z.infer<typeof releaseViewSchema>;

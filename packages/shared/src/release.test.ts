@@ -1,0 +1,6 @@
+import { expect,it } from 'vitest';
+import { finalProductionInputSchema,releaseDecisionSchema } from './release.js';
+const action={idempotencyKey:'11111111-1111-4111-8111-111111111111',reason:'DEMO/UNAPPROVED'};
+const record={...action,quantity:'1.000001',completedAt:'2030-01-01T00:00:00Z',packagingConfirmed:true,identityConfirmed:true,packagingReference:'DEMO packaging',productLotReference:'demo-lot',deviations:''};
+it('requires exact positive finished output and explicit physical evidence',()=>{expect(finalProductionInputSchema.parse(record).productLotReference).toBe('DEMO-LOT');for(const v of [{...record,quantity:1},{...record,quantity:'0'},{...record,status:'RELEASED'},{...record,packagingConfirmed:undefined}])expect(finalProductionInputSchema.safeParse(v).success).toBe(false);});
+it('does not accept client approvers, quantities, specification versions or override decisions',()=>{expect(releaseDecisionSchema.parse({...action,decision:'APPROVE'}).decision).toBe('APPROVE');for(const v of [{...action,decision:'FORCE_PASS'},{...action,decision:'APPROVE',quantity:'1'},{...action,decision:'APPROVE',reviewerId:action.idempotencyKey},{...action,decision:'APPROVE',specificationVersion:1}])expect(releaseDecisionSchema.safeParse(v).success).toBe(false);});

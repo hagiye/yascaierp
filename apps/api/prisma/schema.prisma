@@ -1,0 +1,1713 @@
+// Prompt 02: structural persistence model. Workflow authorization belongs in NestJS.
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  MARKETING
+  PRODUCTION
+  STORE
+  PROCUREMENT
+  FINANCE
+  QC_TECHNICIAN
+  QA_MANAGER
+  DISPATCH
+  GENERAL_MANAGER
+  ADMIN
+}
+
+enum ProductCategory {
+  LABELING_CASEIN
+  CORRUGATION_PASTING
+  SIZING
+  LAMINATION
+  WOOD
+  PET
+}
+
+enum ApprovalStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  RETIRED
+}
+
+enum OrderStatus {
+  DRAFT
+  CONFIRMED
+  CLARIFICATION_REQUIRED
+  ACCEPTED
+  IN_PRODUCTION
+  PARTIALLY_SHIPPED
+  SHIPPED
+  CANCELLED
+}
+
+enum RequestStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum StockStatus {
+  QUARANTINED
+  RELEASED
+  REJECTED
+  EXHAUSTED
+}
+
+enum ReservationStatus {
+  ACTIVE
+  ISSUED
+  CANCELLED
+}
+
+enum MovementKind {
+  RECEIPT
+  ISSUE
+  ADJUSTMENT
+  REVERSAL
+  SHIPMENT
+}
+
+enum BatchStatus {
+  PLANNED
+  IN_PROGRESS
+  ON_HOLD
+  AWAITING_QA
+  RELEASED
+  REJECTED
+  COMPLETED
+}
+
+enum StageStatus {
+  WAITING
+  IN_PROGRESS
+  AWAITING_QC
+  PASSED
+  QC_FAILED
+  ON_HOLD
+  REWORK
+  AWAITING_RETEST
+}
+
+enum CheckKind {
+  QUANTITATIVE
+  QUALITATIVE
+}
+
+enum InspectionScope {
+  INCOMING
+  STAGE
+  FINAL
+}
+
+enum QCOutcome {
+  PENDING
+  PASS
+  FAIL
+}
+
+enum DispositionKind {
+  HOLD
+  REJECT
+  AUTHORIZE_REWORK
+  RESOLVE
+}
+
+enum ReleaseDecision {
+  APPROVE
+  REJECT
+  REQUEST_CORRECTION
+}
+
+enum TransferStatus {
+  REQUESTED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum ShipmentStatus {
+  DRAFT
+  CONFIRMED
+  REVERSED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+}
+
+enum NotificationPriority {
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
+model User {
+  notificationPreference NotificationPreference?
+  notificationActivities NotificationActivity[]
+  planningRuns PlanningRun[]
+  productionPlans ProductionPlan[]
+  approvedProductionPlans ProductionPlan[] @relation("ProductionPlanApprovedBy")
+  forecasts CustomerForecast[]
+  forecastRevisions ForecastRevision[]
+  forecastReviews ForecastReview[]
+  demandPlans DemandPlan[]
+  fulfillmentEvents OrderFulfillmentEvent[]
+  shipmentReturnRequests ShipmentReturnRequest[]
+  shipmentReturnReceipts ShipmentReturnReceipt[]
+  finalProductionRecords FinalProductionRecord[]
+  stageExecutions StageExecution[]
+  orderTransitions                               OrderTransition[]
+  definitionReviews                              DefinitionReview[]
+  authSessions                                   AuthSession[]
+  id                                             String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                                      DateTime                    @default(now()) @db.Timestamptz(6)
+  email                                          String                      @unique
+  displayName                                    String
+  passwordHash                                   String?
+  active                                         Boolean                     @default(false)
+  developmentOnly                                Boolean                     @default(false)
+  updatedAt                                      DateTime                    @updatedAt @db.Timestamptz(6)
+  roleAssignment_user                            RoleAssignment[]            @relation("RoleAssignment_user")
+  roleAssignment_grantedBy                       RoleAssignment[]            @relation("RoleAssignment_grantedBy")
+  contractReference_approvedBy                   ContractReference[]         @relation("ContractReference_approvedBy")
+  salesOrder_createdBy                           SalesOrder[]                @relation("SalesOrder_createdBy")
+  bomRevision_createdBy                          BomRevision[]               @relation("BomRevision_createdBy")
+  bomRevision_qaApprovedBy                       BomRevision[]               @relation("BomRevision_qaApprovedBy")
+  bomRevision_productionApprovedBy               BomRevision[]               @relation("BomRevision_productionApprovedBy")
+  productionTemplateVersion_createdBy            ProductionTemplateVersion[] @relation("ProductionTemplateVersion_createdBy")
+  productionTemplateVersion_qaApprovedBy         ProductionTemplateVersion[] @relation("ProductionTemplateVersion_qaApprovedBy")
+  productionTemplateVersion_productionApprovedBy ProductionTemplateVersion[] @relation("ProductionTemplateVersion_productionApprovedBy")
+  qCSpecification_createdBy                      QCSpecification[]           @relation("QCSpecification_createdBy")
+  qCSpecification_qaApprovedBy                   QCSpecification[]           @relation("QCSpecification_qaApprovedBy")
+  qCSpecification_productionApprovedBy           QCSpecification[]           @relation("QCSpecification_productionApprovedBy")
+  materialRequest_createdBy                      MaterialRequest[]           @relation("MaterialRequest_createdBy")
+  purchaseRequest_createdBy                      PurchaseRequest[]           @relation("PurchaseRequest_createdBy")
+  budgetApproval_reviewer                        BudgetApproval[]            @relation("BudgetApproval_reviewer")
+  goodsReceipt_receivedBy                        GoodsReceipt[]              @relation("GoodsReceipt_receivedBy")
+  stockReservation_createdBy                     StockReservation[]          @relation("StockReservation_createdBy")
+  rawStockMovement_actor                         RawStockMovement[]          @relation("RawStockMovement_actor")
+  productionBatch_createdBy                      ProductionBatch[]           @relation("ProductionBatch_createdBy")
+  qCAttempt_recordedBy                           QCAttempt[]                 @relation("QCAttempt_recordedBy")
+  qCReview_reviewer                              QCReview[]                  @relation("QCReview_reviewer")
+  nonconformity_raisedBy                         Nonconformity[]             @relation("Nonconformity_raisedBy")
+  disposition_authorizedBy                       Disposition[]               @relation("Disposition_authorizedBy")
+  qARelease_reviewer                             QARelease[]                 @relation("QARelease_reviewer")
+  preDeliveryTransfer_requestedBy                PreDeliveryTransfer[]       @relation("PreDeliveryTransfer_requestedBy")
+  preDeliveryReceipt_receivedBy                  PreDeliveryReceipt[]        @relation("PreDeliveryReceipt_receivedBy")
+  shipment_createdBy                             Shipment[]                  @relation("Shipment_createdBy")
+  finishedStockMovement_actor                    FinishedStockMovement[]     @relation("FinishedStockMovement_actor")
+  outboxEvent_actor                              OutboxEvent[]               @relation("OutboxEvent_actor")
+  notification_recipient                         Notification[]              @relation("Notification_recipient")
+  auditEntry_actor                               AuditEntry[]                @relation("AuditEntry_actor")
+}
+
+model RoleAssignment {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  role        Role
+  revokedAt   DateTime? @db.Timestamptz(6)
+  userId      String    @db.Uuid
+  user        User      @relation("RoleAssignment_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  grantedById String    @db.Uuid
+  grantedBy   User      @relation("RoleAssignment_grantedBy", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, role])
+  @@index([userId])
+  @@index([grantedById])
+}
+
+model Unit {
+  forecastLines ForecastLine[]
+  demandLines DemandPlanLine[]
+  plannedBatches PlannedBatch[]
+  workCenters WorkCenter[]
+  planningProjections PlanningProjection[]
+  purchaseRecommendations PurchaseRecommendation[]
+  id                       String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                DateTime              @default(now()) @db.Timestamptz(6)
+  code                     String                @unique
+  name                     String
+  dimension                String
+  unitConversion_fromUnit  UnitConversion[]      @relation("UnitConversion_fromUnit")
+  unitConversion_toUnit    UnitConversion[]      @relation("UnitConversion_toUnit")
+  product_unit             Product[]             @relation("Product_unit")
+  rawMaterial_unit         RawMaterial[]         @relation("RawMaterial_unit")
+  orderItem_unit           OrderItem[]           @relation("OrderItem_unit")
+  bomRevision_unit         BomRevision[]         @relation("BomRevision_unit")
+  bomLine_unit             BomLine[]             @relation("BomLine_unit")
+  qCCheckDefinition_unit   QCCheckDefinition[]   @relation("QCCheckDefinition_unit")
+  materialRequestLine_unit MaterialRequestLine[] @relation("MaterialRequestLine_unit")
+  purchaseRequestLine_unit PurchaseRequestLine[] @relation("PurchaseRequestLine_unit")
+  goodsReceiptLine_unit    GoodsReceiptLine[]    @relation("GoodsReceiptLine_unit")
+  rawMaterialLot_unit      RawMaterialLot[]      @relation("RawMaterialLot_unit")
+  productionBatch_unit     ProductionBatch[]     @relation("ProductionBatch_unit")
+  frozenQCCheck_unit       FrozenQCCheck[]       @relation("FrozenQCCheck_unit")
+  finishedGoodsLot_unit    FinishedGoodsLot[]    @relation("FinishedGoodsLot_unit")
+  shipmentItem_unit        ShipmentItem[]        @relation("ShipmentItem_unit")
+}
+
+model UnitConversion {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  factor     Decimal  @db.Decimal(24, 12)
+  fromUnitId String   @db.Uuid
+  fromUnit   Unit     @relation("UnitConversion_fromUnit", fields: [fromUnitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toUnitId   String   @db.Uuid
+  toUnit     Unit     @relation("UnitConversion_toUnit", fields: [toUnitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([fromUnitId, toUnitId])
+  @@index([fromUnitId])
+  @@index([toUnitId])
+}
+
+model Customer {
+  forecasts CustomerForecast[]
+  id                         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                  DateTime            @default(now()) @db.Timestamptz(6)
+  code                       String              @unique
+  name                       String
+  active                     Boolean             @default(true)
+  contractReference_customer ContractReference[] @relation("ContractReference_customer")
+  salesOrder_customer        SalesOrder[]        @relation("SalesOrder_customer")
+}
+
+model ContractReference {
+  forecasts CustomerForecast[]
+  approvalEvidence    String?
+  id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt           DateTime     @default(now()) @db.Timestamptz(6)
+  reference           String
+  documentUrl         String?
+  approvedAt          DateTime?    @db.Timestamptz(6)
+  customerId          String       @db.Uuid
+  customer            Customer     @relation("ContractReference_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedById        String?      @db.Uuid
+  approvedBy          User?        @relation("ContractReference_approvedBy", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  salesOrder_contract SalesOrder[] @relation("SalesOrder_contract")
+
+  @@unique([customerId, reference])
+  @@index([customerId])
+  @@index([approvedById])
+}
+
+model Product {
+  forecastLines ForecastLine[]
+  demandLines DemandPlanLine[]
+  plannedBatches PlannedBatch[]
+  id                                String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                         DateTime                    @default(now()) @db.Timestamptz(6)
+  code                              String                      @unique
+  name                              String
+  category                          ProductCategory
+  active                            Boolean                     @default(true)
+  unitId                            String                      @db.Uuid
+  unit                              Unit                        @relation("Product_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderItem_product                 OrderItem[]                 @relation("OrderItem_product")
+  bomRevision_product               BomRevision[]               @relation("BomRevision_product")
+  productionTemplateVersion_product ProductionTemplateVersion[] @relation("ProductionTemplateVersion_product")
+  qCSpecification_product           QCSpecification[]           @relation("QCSpecification_product")
+
+  @@index([unitId])
+}
+
+model RawMaterial {
+  minimumStock             Decimal               @default(0) @db.Decimal(20, 6)
+  safetyStock              Decimal               @default(0) @db.Decimal(20, 6)
+  moq                      Decimal               @default(0) @db.Decimal(20, 6)
+  orderMultiple            Decimal               @default(0) @db.Decimal(20, 6)
+  supplierLeadDays         Int                   @default(0)
+  productionToPortDays     Int                   @default(0)
+  customsDays              Int                   @default(0)
+  receivingDays            Int                   @default(0)
+  inspectionDays           Int                   @default(0)
+  safetyBufferDays         Int                   @default(0)
+  imported                 Boolean               @default(false)
+  planningCurrency         String                @default("ETB") @db.Char(3)
+  exchangeRateToBase       Decimal               @default(1) @db.Decimal(20, 6)
+  estimatedUnitCost        Decimal               @default(0) @db.Decimal(20, 6)
+  estimatedLandedCost      Decimal               @default(0) @db.Decimal(20, 6)
+  demoOnly                     Boolean               @default(false)
+  id                           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                    DateTime              @default(now()) @db.Timestamptz(6)
+  code                         String                @unique
+  name                         String
+  active                       Boolean               @default(true)
+  unitId                       String                @db.Uuid
+  unit                         Unit                  @relation("RawMaterial_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bomLine_material             BomLine[]             @relation("BomLine_material")
+  materialRequestLine_material MaterialRequestLine[] @relation("MaterialRequestLine_material")
+  purchaseRequestLine_material PurchaseRequestLine[] @relation("PurchaseRequestLine_material")
+  rawMaterialLot_material      RawMaterialLot[]      @relation("RawMaterialLot_material")
+  qcSpecifications             QCSpecification[]     @relation("QCSpecification_material")
+  planningProjections          PlanningProjection[]
+  purchaseRecommendations      PurchaseRecommendation[]
+
+  @@index([unitId])
+}
+
+model Supplier {
+  id                       String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                DateTime          @default(now()) @db.Timestamptz(6)
+  code                     String            @unique
+  name                     String
+  active                   Boolean           @default(true)
+  purchaseRequest_supplier PurchaseRequest[] @relation("PurchaseRequest_supplier")
+  purchaseRecommendations  PurchaseRecommendation[]
+}
+
+model SalesOrder {
+  fulfillmentEvents OrderFulfillmentEvent[]
+  confirmedAt           DateTime?         @db.Timestamptz(6)
+  transitions           OrderTransition[]
+  id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt             DateTime          @default(now()) @db.Timestamptz(6)
+  reference             String            @unique
+  idempotencyKey        String            @unique
+  status                OrderStatus       @default(DRAFT)
+  deliveryDueAt         DateTime          @db.Timestamptz(6)
+  requirements          String?
+  version               Int               @default(0)
+  customerId            String            @db.Uuid
+  customer              Customer          @relation("SalesOrder_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  contractId            String            @db.Uuid
+  contract              ContractReference @relation("SalesOrder_contract", fields: [contractId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById           String            @db.Uuid
+  createdBy             User              @relation("SalesOrder_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderItem_order       OrderItem[]       @relation("OrderItem_order")
+  materialRequest_order MaterialRequest[] @relation("MaterialRequest_order")
+  shipment_order        Shipment[]        @relation("Shipment_order")
+
+  @@index([status, deliveryDueAt])
+  @@index([customerId])
+  @@index([contractId])
+  @@index([createdById])
+}
+
+model OrderItem {
+  forecastConsumptions ForecastConsumption[]
+  demandLines DemandPlanLine[]
+  plannedBatches PlannedBatch[]
+  materialDemand                MaterialRequest?      @relation("MaterialRequest_sourceItem")
+  id                            String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                     DateTime              @default(now()) @db.Timestamptz(6)
+  lineNumber                    Int
+  quantity                      Decimal               @db.Decimal(20, 6)
+  unitPrice                     Decimal?              @db.Decimal(20, 6)
+  currency                      String?               @db.Char(3)
+  orderId                       String                @db.Uuid
+  order                         SalesOrder            @relation("OrderItem_order", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  productId                     String                @db.Uuid
+  product                       Product               @relation("OrderItem_product", fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                        String                @db.Uuid
+  unit                          Unit                  @relation("OrderItem_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialRequestLine_orderItem MaterialRequestLine[] @relation("MaterialRequestLine_orderItem")
+  productionBatch_orderItem     ProductionBatch[]     @relation("ProductionBatch_orderItem")
+  shipmentItem_orderItem        ShipmentItem[]        @relation("ShipmentItem_orderItem")
+
+  @@unique([orderId, lineNumber])
+  @@index([orderId])
+  @@index([productId])
+  @@index([unitId])
+}
+
+model BomRevision {
+  reviews                 DefinitionReview[]
+  id                      String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt               DateTime              @default(now()) @db.Timestamptz(6)
+  revision                Int
+  status                  ApprovalStatus        @default(DRAFT)
+  demoOnly                Boolean               @default(true)
+  baseQuantity            Decimal               @db.Decimal(20, 6)
+  yieldFactor             Decimal               @db.Decimal(18, 9)
+  approvedAt              DateTime?             @db.Timestamptz(6)
+  productId               String                @db.Uuid
+  product                 Product               @relation("BomRevision_product", fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                  String                @db.Uuid
+  unit                    Unit                  @relation("BomRevision_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById             String                @db.Uuid
+  createdBy               User                  @relation("BomRevision_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qaApprovedById          String?               @db.Uuid
+  qaApprovedBy            User?                 @relation("BomRevision_qaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  productionApprovedById  String?               @db.Uuid
+  productionApprovedBy    User?                 @relation("BomRevision_productionApprovedBy", fields: [productionApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bomLine_bom             BomLine[]             @relation("BomLine_bom")
+  materialRequestLine_bom MaterialRequestLine[] @relation("MaterialRequestLine_bom")
+  productionBatch_bom     ProductionBatch[]     @relation("ProductionBatch_bom")
+
+  @@unique([productId, revision])
+  @@index([productId])
+  @@index([unitId])
+  @@index([createdById])
+  @@index([qaApprovedById])
+  @@index([productionApprovedById])
+}
+
+model BomLine {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt  DateTime    @default(now()) @db.Timestamptz(6)
+  lineNumber Int
+  quantity   Decimal     @db.Decimal(20, 6)
+  bomId      String      @db.Uuid
+  bom        BomRevision @relation("BomLine_bom", fields: [bomId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialId String      @db.Uuid
+  material   RawMaterial @relation("BomLine_material", fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId     String      @db.Uuid
+  unit       Unit        @relation("BomLine_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([bomId, lineNumber])
+  @@index([bomId])
+  @@index([materialId])
+  @@index([unitId])
+}
+
+model ProductionTemplateVersion {
+  reviews                  DefinitionReview[]
+  id                       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                DateTime           @default(now()) @db.Timestamptz(6)
+  version                  Int
+  name                     String
+  status                   ApprovalStatus     @default(DRAFT)
+  demoOnly                 Boolean            @default(true)
+  approvedAt               DateTime?          @db.Timestamptz(6)
+  productId                String             @db.Uuid
+  product                  Product            @relation("ProductionTemplateVersion_product", fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById              String             @db.Uuid
+  createdBy                User               @relation("ProductionTemplateVersion_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qaApprovedById           String?            @db.Uuid
+  qaApprovedBy             User?              @relation("ProductionTemplateVersion_qaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  productionApprovedById   String?            @db.Uuid
+  productionApprovedBy     User?              @relation("ProductionTemplateVersion_productionApprovedBy", fields: [productionApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stageDefinition_template StageDefinition[]  @relation("StageDefinition_template")
+  productionBatch_template ProductionBatch[]  @relation("ProductionBatch_template")
+
+  @@unique([productId, version])
+  @@index([productId])
+  @@index([createdById])
+  @@index([qaApprovedById])
+  @@index([productionApprovedById])
+}
+
+model StageDefinition {
+  id                     String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt              DateTime                  @default(now()) @db.Timestamptz(6)
+  sequence               Int
+  name                   String
+  instructions           String
+  mandatoryQC            Boolean                   @default(true)
+  requiredRole           Role                      @default(PRODUCTION)
+  templateId             String                    @db.Uuid
+  template               ProductionTemplateVersion @relation("StageDefinition_template", fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qcSpecificationId      String?                   @db.Uuid
+  qcSpecification        QCSpecification?          @relation("StageDefinition_qcSpecification", fields: [qcSpecificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchStage_sourceStage BatchStage[]              @relation("BatchStage_sourceStage")
+
+  @@unique([templateId, sequence])
+  @@index([templateId])
+  @@index([qcSpecificationId])
+}
+
+model QCSpecification {
+  incomingLots RawMaterialLot[] @relation("RawMaterialLot_incomingSpecification")
+  code                            String              @default("DEFAULT")
+  reviews                         DefinitionReview[]
+  id                              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                       DateTime            @default(now()) @db.Timestamptz(6)
+  version                         Int
+  scope                           InspectionScope
+  status                          ApprovalStatus      @default(DRAFT)
+  demoOnly                        Boolean             @default(true)
+  approvedAt                      DateTime?           @db.Timestamptz(6)
+  stageDefinition_qcSpecification StageDefinition[]   @relation("StageDefinition_qcSpecification")
+  productId                       String?             @db.Uuid
+  product                         Product?            @relation("QCSpecification_product", fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById                     String              @db.Uuid
+  createdBy                       User                @relation("QCSpecification_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qaApprovedById                  String?             @db.Uuid
+  qaApprovedBy                    User?               @relation("QCSpecification_qaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  productionApprovedById          String?             @db.Uuid
+  productionApprovedBy            User?               @relation("QCSpecification_productionApprovedBy", fields: [productionApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qCCheckDefinition_specification QCCheckDefinition[] @relation("QCCheckDefinition_specification")
+  qARelease_specification         QARelease[]         @relation("QARelease_specification")
+
+  materialId String?      @db.Uuid
+  material   RawMaterial? @relation("QCSpecification_material", fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([materialId, code, scope, version])
+  @@unique([productId, code, scope, version])
+  @@index([materialId])
+  @@index([productId])
+  @@index([createdById])
+  @@index([qaApprovedById])
+  @@index([productionApprovedById])
+}
+
+model QCCheckDefinition {
+  id                        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                 DateTime        @default(now()) @db.Timestamptz(6)
+  code                      String
+  methodReference           String
+  kind                      CheckKind
+  mandatory                 Boolean         @default(true)
+  lowerLimit                Decimal?        @db.Decimal(20, 6)
+  upperLimit                Decimal?        @db.Decimal(20, 6)
+  expectedValue             String?
+  sampleRule                String
+  requiredRole              Role            @default(QC_TECHNICIAN)
+  specificationId           String          @db.Uuid
+  specification             QCSpecification @relation("QCCheckDefinition_specification", fields: [specificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                    String?         @db.Uuid
+  unit                      Unit?           @relation("QCCheckDefinition_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  frozenQCCheck_sourceCheck FrozenQCCheck[] @relation("FrozenQCCheck_sourceCheck")
+
+  @@unique([specificationId, code])
+  @@index([specificationId])
+  @@index([unitId])
+}
+
+model MaterialRequest {
+  sourceItemId                String?               @unique @db.Uuid
+  sourceItem                  OrderItem?            @relation("MaterialRequest_sourceItem", fields: [sourceItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId                     String?               @unique @db.Uuid
+  batch                       ProductionBatch?      @relation("MaterialRequest_allocationBatch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bomSnapshot                 Json?
+  id                          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                   DateTime              @default(now()) @db.Timestamptz(6)
+  reference                   String                @unique
+  status                      RequestStatus         @default(DRAFT)
+  orderId                     String                @db.Uuid
+  order                       SalesOrder            @relation("MaterialRequest_order", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById                 String                @db.Uuid
+  createdBy                   User                  @relation("MaterialRequest_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialRequestLine_request MaterialRequestLine[] @relation("MaterialRequestLine_request")
+
+  @@index([orderId])
+  @@index([createdById])
+}
+
+model MaterialRequestLine {
+  id                                      String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                               DateTime              @default(now()) @db.Timestamptz(6)
+  lineNumber                              Int
+  quantity                                Decimal               @db.Decimal(20, 6)
+  needAt                                  DateTime              @db.Timestamptz(6)
+  requestId                               String                @db.Uuid
+  request                                 MaterialRequest       @relation("MaterialRequestLine_request", fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderItemId                             String                @db.Uuid
+  orderItem                               OrderItem             @relation("MaterialRequestLine_orderItem", fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bomId                                   String                @db.Uuid
+  bom                                     BomRevision           @relation("MaterialRequestLine_bom", fields: [bomId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialId                              String                @db.Uuid
+  material                                RawMaterial           @relation("MaterialRequestLine_material", fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                                  String                @db.Uuid
+  unit                                    Unit                  @relation("MaterialRequestLine_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  purchaseRequestLine_materialRequestLine PurchaseRequestLine[] @relation("PurchaseRequestLine_materialRequestLine")
+  stockReservation_requestLine            StockReservation[]    @relation("StockReservation_requestLine")
+
+  @@unique([requestId, lineNumber])
+  @@index([requestId])
+  @@index([orderItemId])
+  @@index([bomId])
+  @@index([materialId])
+  @@index([unitId])
+}
+
+model PurchaseRequest {
+  workflowManaged Boolean @default(false)
+  version Int @default(0)
+  id                          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                   DateTime              @default(now()) @db.Timestamptz(6)
+  reference                   String                @unique
+  idempotencyKey              String                @unique
+  status                      RequestStatus         @default(DRAFT)
+  currency                    String                @db.Char(3)
+  purchaseReference           String?               @unique
+  supplierLeadDays            Int                   @default(0)
+  shippingDays                Int                   @default(0)
+  customsDays                 Int                   @default(0)
+  inspectionDays              Int                   @default(0)
+  supplierId                  String                @db.Uuid
+  supplier                    Supplier              @relation("PurchaseRequest_supplier", fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById                 String                @db.Uuid
+  createdBy                   User                  @relation("PurchaseRequest_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  purchaseRequestLine_request PurchaseRequestLine[] @relation("PurchaseRequestLine_request")
+  budgetApproval_request      BudgetApproval[]      @relation("BudgetApproval_request")
+
+  @@index([supplierId])
+  @@index([createdById])
+}
+
+model PurchaseRequestLine {
+  id                            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                     DateTime             @default(now()) @db.Timestamptz(6)
+  lineNumber                    Int
+  quantity                      Decimal              @db.Decimal(20, 6)
+  estimatedUnitCost             Decimal              @db.Decimal(20, 6)
+  estimatedLandedCost           Decimal              @db.Decimal(20, 6)
+  needAt                        DateTime             @db.Timestamptz(6)
+  requestId                     String               @db.Uuid
+  request                       PurchaseRequest      @relation("PurchaseRequestLine_request", fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialRequestLineId         String?              @db.Uuid
+  materialRequestLine           MaterialRequestLine? @relation("PurchaseRequestLine_materialRequestLine", fields: [materialRequestLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialId                    String               @db.Uuid
+  material                      RawMaterial          @relation("PurchaseRequestLine_material", fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                        String               @db.Uuid
+  unit                          Unit                 @relation("PurchaseRequestLine_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  goodsReceiptLine_purchaseLine GoodsReceiptLine[]   @relation("GoodsReceiptLine_purchaseLine")
+
+  @@unique([requestId, lineNumber])
+  @@index([requestId])
+  @@index([materialRequestLineId])
+  @@index([materialId])
+  @@index([unitId])
+}
+
+model BudgetApproval {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(6)
+  attempt        Int
+  decision       ApprovalStatus
+  amount         Decimal         @db.Decimal(20, 6)
+  currency       String          @db.Char(3)
+  reason         String
+  idempotencyKey String          @unique
+  requestId      String          @db.Uuid
+  request        PurchaseRequest @relation("BudgetApproval_request", fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewerId     String          @db.Uuid
+  reviewer       User            @relation("BudgetApproval_reviewer", fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([requestId, attempt])
+  @@index([requestId])
+  @@index([reviewerId])
+}
+
+model GoodsReceipt {
+  id                       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                DateTime           @default(now()) @db.Timestamptz(6)
+  reference                String             @unique
+  idempotencyKey           String             @unique
+  receivedAt               DateTime           @db.Timestamptz(6)
+  receivedById             String             @db.Uuid
+  receivedBy               User               @relation("GoodsReceipt_receivedBy", fields: [receivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  goodsReceiptLine_receipt GoodsReceiptLine[] @relation("GoodsReceiptLine_receipt")
+
+  @@index([receivedById])
+}
+
+model GoodsReceiptLine {
+  id                         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                  DateTime            @default(now()) @db.Timestamptz(6)
+  lineNumber                 Int
+  quantity                   Decimal             @db.Decimal(20, 6)
+  receiptId                  String              @db.Uuid
+  receipt                    GoodsReceipt        @relation("GoodsReceiptLine_receipt", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  purchaseLineId             String              @db.Uuid
+  purchaseLine               PurchaseRequestLine @relation("GoodsReceiptLine_purchaseLine", fields: [purchaseLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                     String              @db.Uuid
+  unit                       Unit                @relation("GoodsReceiptLine_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rawMaterialLot_receiptLine RawMaterialLot[]    @relation("RawMaterialLot_receiptLine")
+
+  @@unique([receiptId, lineNumber])
+  @@index([receiptId])
+  @@index([purchaseLineId])
+  @@index([unitId])
+}
+
+model RawMaterialLot {
+  incomingSpecificationId String? @db.Uuid
+  incomingSpecification QCSpecification? @relation("RawMaterialLot_incomingSpecification", fields: [incomingSpecificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt            DateTime           @default(now()) @db.Timestamptz(6)
+  reference            String             @unique
+  status               StockStatus        @default(QUARANTINED)
+  receivedQuantity     Decimal            @db.Decimal(20, 6)
+  onHandQuantity       Decimal            @db.Decimal(20, 6)
+  reservedQuantity     Decimal            @default(0) @db.Decimal(20, 6)
+  version              Int                @default(0)
+  receiptLineId        String             @db.Uuid
+  receiptLine          GoodsReceiptLine   @relation("RawMaterialLot_receiptLine", fields: [receiptLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  materialId           String             @db.Uuid
+  material             RawMaterial        @relation("RawMaterialLot_material", fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId               String             @db.Uuid
+  unit                 Unit               @relation("RawMaterialLot_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stockReservation_lot StockReservation[] @relation("StockReservation_lot")
+  rawStockMovement_lot RawStockMovement[] @relation("RawStockMovement_lot")
+  qCAttempt_rawLot     QCAttempt[]        @relation("QCAttempt_rawLot")
+  frozenChecks         FrozenQCCheck[]    @relation("FrozenQCCheck_rawLot")
+
+  @@index([materialId, status])
+  @@index([receiptLineId])
+  @@index([materialId])
+  @@index([unitId])
+}
+
+model StockReservation {
+  id                           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                    DateTime            @default(now()) @db.Timestamptz(6)
+  reference                    String              @unique
+  idempotencyKey               String              @unique
+  quantity                     Decimal             @db.Decimal(20, 6)
+  status                       ReservationStatus   @default(ACTIVE)
+  version                      Int                 @default(0)
+  lotId                        String              @db.Uuid
+  lot                          RawMaterialLot      @relation("StockReservation_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  requestLineId                String              @db.Uuid
+  requestLine                  MaterialRequestLine @relation("StockReservation_requestLine", fields: [requestLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId                      String              @db.Uuid
+  batch                        ProductionBatch     @relation("StockReservation_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById                  String              @db.Uuid
+  createdBy                    User                @relation("StockReservation_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rawStockMovement_reservation RawStockMovement[]  @relation("RawStockMovement_reservation")
+
+  @@index([lotId])
+  @@index([requestLineId])
+  @@index([batchId])
+  @@index([createdById])
+}
+
+model RawStockMovement {
+  id                        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                 DateTime           @default(now()) @db.Timestamptz(6)
+  reference                 String             @unique
+  idempotencyKey            String             @unique
+  kind                      MovementKind
+  quantityDelta             Decimal            @db.Decimal(20, 6)
+  reason                    String
+  lotId                     String             @db.Uuid
+  lot                       RawMaterialLot     @relation("RawStockMovement_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId                   String?            @db.Uuid
+  batch                     ProductionBatch?   @relation("RawStockMovement_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reservationId             String?            @db.Uuid
+  reservation               StockReservation?  @relation("RawStockMovement_reservation", fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId                   String             @db.Uuid
+  actor                     User               @relation("RawStockMovement_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversesId                String?            @db.Uuid
+  reverses                  RawStockMovement?  @relation("RawStockMovement_reverses", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rawStockMovement_reverses RawStockMovement[] @relation("RawStockMovement_reverses")
+
+  @@index([lotId])
+  @@index([batchId])
+  @@index([reservationId])
+  @@index([actorId])
+  @@index([reversesId])
+}
+
+model ProductionBatch {
+  finalProductionRecords FinalProductionRecord[]
+  initializedAt DateTime? @db.Timestamptz(6)
+  materialAllocation        MaterialRequest?          @relation("MaterialRequest_allocationBatch")
+  id                        String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                 DateTime                  @default(now()) @db.Timestamptz(6)
+  reference                 String                    @unique
+  idempotencyKey            String                    @unique
+  status                    BatchStatus               @default(PLANNED)
+  plannedQuantity           Decimal                   @db.Decimal(20, 6)
+  finishedQuantity          Decimal?                  @db.Decimal(20, 6)
+  bomSnapshot               Json
+  templateSnapshot          Json
+  version                   Int                       @default(0)
+  stockReservation_batch    StockReservation[]        @relation("StockReservation_batch")
+  rawStockMovement_batch    RawStockMovement[]        @relation("RawStockMovement_batch")
+  orderItemId               String                    @db.Uuid
+  orderItem                 OrderItem                 @relation("ProductionBatch_orderItem", fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bomId                     String                    @db.Uuid
+  bom                       BomRevision               @relation("ProductionBatch_bom", fields: [bomId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  templateId                String                    @db.Uuid
+  template                  ProductionTemplateVersion @relation("ProductionBatch_template", fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                    String                    @db.Uuid
+  unit                      Unit                      @relation("ProductionBatch_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById               String                    @db.Uuid
+  createdBy                 User                      @relation("ProductionBatch_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchStage_batch          BatchStage[]              @relation("BatchStage_batch")
+  frozenQCCheck_batch       FrozenQCCheck[]           @relation("FrozenQCCheck_batch")
+  qCAttempt_batch           QCAttempt[]               @relation("QCAttempt_batch")
+  reworkAuthorization_batch ReworkAuthorization[]     @relation("ReworkAuthorization_batch")
+  qARelease_batch           QARelease[]               @relation("QARelease_batch")
+  finishedGoodsLot_batch    FinishedGoodsLot[]        @relation("FinishedGoodsLot_batch")
+
+  @@index([status, createdAt])
+  @@index([orderItemId])
+  @@index([bomId])
+  @@index([templateId])
+  @@index([unitId])
+  @@index([createdById])
+}
+
+model BatchStage {
+  executions StageExecution[]
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt           DateTime        @default(now()) @db.Timestamptz(6)
+  sequence            Int
+  name                String
+  instructions        String
+  mandatoryQC         Boolean
+  requiredRole        Role
+  status              StageStatus     @default(WAITING)
+  startedAt           DateTime?       @db.Timestamptz(6)
+  completedAt         DateTime?       @db.Timestamptz(6)
+  version             Int             @default(0)
+  batchId             String          @db.Uuid
+  batch               ProductionBatch @relation("BatchStage_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sourceStageId       String          @db.Uuid
+  sourceStage         StageDefinition @relation("BatchStage_sourceStage", fields: [sourceStageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  frozenQCCheck_stage FrozenQCCheck[] @relation("FrozenQCCheck_stage")
+  qCAttempt_stage     QCAttempt[]     @relation("QCAttempt_stage")
+
+  @@unique([batchId, sequence])
+  @@index([batchId])
+  @@index([sourceStageId])
+}
+
+model StageExecution {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  idempotencyKey String @unique
+  stageId String @db.Uuid
+  stage BatchStage @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operator String
+  quantity Decimal @db.Decimal(20, 6)
+  measurements Json
+  deviations String
+  reason String
+  completedAt DateTime @db.Timestamptz(6)
+  kind String @default("PRODUCTION")
+
+  @@index([stageId])
+  @@index([actorId])
+}
+
+model FrozenQCCheck {
+  id                   String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt            DateTime          @default(now()) @db.Timestamptz(6)
+  scope                InspectionScope
+  code                 String
+  methodReference      String
+  kind                 CheckKind
+  mandatory            Boolean
+  lowerLimit           Decimal?          @db.Decimal(20, 6)
+  upperLimit           Decimal?          @db.Decimal(20, 6)
+  expectedValue        String?
+  sampleRule           String
+  requiredRole         Role
+  specificationVersion Int
+  batchId              String?           @db.Uuid
+  batch                ProductionBatch?  @relation("FrozenQCCheck_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stageId              String?           @db.Uuid
+  stage                BatchStage?       @relation("FrozenQCCheck_stage", fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sourceCheckId        String            @db.Uuid
+  sourceCheck          QCCheckDefinition @relation("FrozenQCCheck_sourceCheck", fields: [sourceCheckId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId               String?           @db.Uuid
+  unit                 Unit?             @relation("FrozenQCCheck_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qCResult_check       QCResult[]        @relation("QCResult_check")
+
+  rawLotId String?         @db.Uuid
+  rawLot   RawMaterialLot? @relation("FrozenQCCheck_rawLot", fields: [rawLotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([batchId, sourceCheckId, stageId])
+  @@index([rawLotId])
+  @@index([batchId])
+  @@index([stageId])
+  @@index([sourceCheckId])
+  @@index([unitId])
+}
+
+model QCAttempt {
+  finalProductionId String? @db.Uuid
+  finalProduction FinalProductionRecord? @relation("FinalProduction_inspections", fields: [finalProductionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  finalReleases QARelease[] @relation("QARelease_finalAttempt")
+  id                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt             DateTime             @default(now()) @db.Timestamptz(6)
+  reference             String               @unique
+  attemptNumber         Int
+  scope                 InspectionScope
+  sampleIdentity        String
+  instrumentReference   String
+  observedAt            DateTime             @db.Timestamptz(6)
+  notes                 String?
+  batchId               String?              @db.Uuid
+  batch                 ProductionBatch?     @relation("QCAttempt_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stageId               String?              @db.Uuid
+  stage                 BatchStage?          @relation("QCAttempt_stage", fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rawLotId              String?              @db.Uuid
+  rawLot                RawMaterialLot?      @relation("QCAttempt_rawLot", fields: [rawLotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById          String               @db.Uuid
+  recordedBy            User                 @relation("QCAttempt_recordedBy", fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reworkId              String?              @db.Uuid
+  rework                ReworkAuthorization? @relation("QCAttempt_rework", fields: [reworkId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  qCResult_attempt      QCResult[]           @relation("QCResult_attempt")
+  qCReview_attempt      QCReview[]           @relation("QCReview_attempt")
+  nonconformity_attempt Nonconformity[]      @relation("Nonconformity_attempt")
+
+  @@unique([stageId, attemptNumber])
+  @@index([batchId, scope, attemptNumber])
+  @@index([batchId])
+  @@index([stageId])
+  @@index([rawLotId])
+  @@index([recordedById])
+  @@index([reworkId])
+}
+
+model QCResult {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt        DateTime      @default(now()) @db.Timestamptz(6)
+  outcome          QCOutcome
+  numericValue     Decimal?      @db.Decimal(20, 6)
+  qualitativeValue String?
+  evidence         Json
+  attemptId        String        @db.Uuid
+  attempt          QCAttempt     @relation("QCResult_attempt", fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  checkId          String        @db.Uuid
+  check            FrozenQCCheck @relation("QCResult_check", fields: [checkId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([attemptId, checkId])
+  @@index([attemptId])
+  @@index([checkId])
+}
+
+model QCReview {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  outcome    QCOutcome
+  reason     String
+  attemptId  String    @db.Uuid
+  attempt    QCAttempt @relation("QCReview_attempt", fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewerId String    @db.Uuid
+  reviewer   User      @relation("QCReview_reviewer", fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([attemptId])
+  @@index([attemptId])
+  @@index([reviewerId])
+}
+
+model Nonconformity {
+  id                        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                 DateTime      @default(now()) @db.Timestamptz(6)
+  reference                 String        @unique
+  description               String
+  blocking                  Boolean       @default(true)
+  attemptId                 String        @db.Uuid
+  attempt                   QCAttempt     @relation("Nonconformity_attempt", fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  raisedById                String        @db.Uuid
+  raisedBy                  User          @relation("Nonconformity_raisedBy", fields: [raisedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  disposition_nonconformity Disposition[] @relation("Disposition_nonconformity")
+
+  @@index([attemptId])
+  @@index([raisedById])
+}
+
+model Disposition {
+  id                              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                       DateTime              @default(now()) @db.Timestamptz(6)
+  kind                            DispositionKind
+  reason                          String
+  instructions                    String?
+  nonconformityId                 String                @db.Uuid
+  nonconformity                   Nonconformity         @relation("Disposition_nonconformity", fields: [nonconformityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authorizedById                  String                @db.Uuid
+  authorizedBy                    User                  @relation("Disposition_authorizedBy", fields: [authorizedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reworkAuthorization_disposition ReworkAuthorization[] @relation("ReworkAuthorization_disposition")
+
+  @@index([nonconformityId, createdAt])
+  @@index([nonconformityId])
+  @@index([authorizedById])
+}
+
+model ReworkAuthorization {
+  finalProductionRecords FinalProductionRecord[]
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime        @default(now()) @db.Timestamptz(6)
+  reference          String          @unique
+  instructions       String
+  retestInstructions String
+  qCAttempt_rework   QCAttempt[]     @relation("QCAttempt_rework")
+  dispositionId      String          @db.Uuid
+  disposition        Disposition     @relation("ReworkAuthorization_disposition", fields: [dispositionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId            String          @db.Uuid
+  batch              ProductionBatch @relation("ReworkAuthorization_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([dispositionId], map: "one_rework_per_disposition")
+  @@index([dispositionId])
+  @@index([batchId])
+}
+
+model QARelease {
+  specificationVersion Int?
+  finalProductionId String? @db.Uuid
+  finalProduction FinalProductionRecord? @relation("FinalProduction_releases", fields: [finalProductionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  finalAttemptId String? @db.Uuid
+  finalAttempt QCAttempt? @relation("QARelease_finalAttempt", fields: [finalAttemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id                       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                DateTime           @default(now()) @db.Timestamptz(6)
+  reference                String             @unique
+  decision                 ReleaseDecision
+  quantity                 Decimal            @db.Decimal(20, 6)
+  reason                   String
+  idempotencyKey           String             @unique
+  batchId                  String             @db.Uuid
+  batch                    ProductionBatch    @relation("QARelease_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewerId               String             @db.Uuid
+  reviewer                 User               @relation("QARelease_reviewer", fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  specificationId          String             @db.Uuid
+  specification            QCSpecification    @relation("QARelease_specification", fields: [specificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  finishedGoodsLot_release FinishedGoodsLot[] @relation("FinishedGoodsLot_release")
+
+  @@index([batchId, createdAt])
+  @@index([batchId])
+  @@index([reviewerId])
+  @@index([specificationId])
+  @@index([finalProductionId])
+  @@index([finalAttemptId])
+}
+
+model FinalProductionRecord {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  idempotencyKey String @unique
+  batchId String @db.Uuid
+  batch ProductionBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reworkId String? @db.Uuid
+  rework ReworkAuthorization? @relation(fields: [reworkId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity Decimal @db.Decimal(20, 6)
+  completedAt DateTime @db.Timestamptz(6)
+  packagingConfirmed Boolean
+  identityConfirmed Boolean
+  packagingReference String
+  productLotReference String
+  deviations String
+  notes String
+  inspections QCAttempt[] @relation("FinalProduction_inspections")
+  releases QARelease[] @relation("FinalProduction_releases")
+
+  @@index([batchId, createdAt])
+  @@index([actorId])
+  @@index([reworkId])
+  @@index([productLotReference])
+}
+
+model FinishedGoodsLot {
+  id                        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                 DateTime                @default(now()) @db.Timestamptz(6)
+  reference                 String                  @unique
+  quantity                  Decimal                 @db.Decimal(20, 6)
+  onHandQuantity            Decimal                 @default(0) @db.Decimal(20, 6)
+  reservedQuantity          Decimal                 @default(0) @db.Decimal(20, 6)
+  version                   Int                     @default(0)
+  batchId                   String                  @db.Uuid
+  batch                     ProductionBatch         @relation("FinishedGoodsLot_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  releaseId                 String                  @db.Uuid
+  release                   QARelease               @relation("FinishedGoodsLot_release", fields: [releaseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                    String                  @db.Uuid
+  unit                      Unit                    @relation("FinishedGoodsLot_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  preDeliveryTransfer_lot   PreDeliveryTransfer[]   @relation("PreDeliveryTransfer_lot")
+  finishedStockMovement_lot FinishedStockMovement[] @relation("FinishedStockMovement_lot")
+
+  @@index([batchId])
+  @@index([releaseId])
+  @@index([unitId])
+}
+
+model PreDeliveryTransfer {
+  workflowManaged Boolean @default(false)
+  id                          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                   DateTime             @default(now()) @db.Timestamptz(6)
+  reference                   String               @unique
+  quantity                    Decimal              @db.Decimal(20, 6)
+  status                      TransferStatus       @default(REQUESTED)
+  idempotencyKey              String               @unique
+  lotId                       String               @db.Uuid
+  lot                         FinishedGoodsLot     @relation("PreDeliveryTransfer_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  requestedById               String               @db.Uuid
+  requestedBy                 User                 @relation("PreDeliveryTransfer_requestedBy", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  preDeliveryReceipt_transfer PreDeliveryReceipt[] @relation("PreDeliveryReceipt_transfer")
+
+  @@index([lotId])
+  @@index([requestedById])
+}
+
+model PreDeliveryReceipt {
+  id                            String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                     DateTime                @default(now()) @db.Timestamptz(6)
+  reference                     String                  @unique
+  quantity                      Decimal                 @db.Decimal(20, 6)
+  location                      String
+  discrepancyReason             String?
+  receivedAt                    DateTime                @db.Timestamptz(6)
+  idempotencyKey                String                  @unique
+  transferId                    String                  @db.Uuid
+  transfer                      PreDeliveryTransfer     @relation("PreDeliveryReceipt_transfer", fields: [transferId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receivedById                  String                  @db.Uuid
+  receivedBy                    User                    @relation("PreDeliveryReceipt_receivedBy", fields: [receivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentItem_receipt          ShipmentItem[]          @relation("ShipmentItem_receipt")
+  finishedStockMovement_receipt FinishedStockMovement[] @relation("FinishedStockMovement_receipt")
+
+  @@index([transferId])
+  @@index([receivedById])
+}
+
+model Shipment {
+  workflowManaged Boolean @default(false)
+  vehicleReference String?
+  fulfillmentEvents OrderFulfillmentEvent[]
+  returnRequest ShipmentReturnRequest?
+  returnReceipt ShipmentReturnReceipt?
+  id                    String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt             DateTime       @default(now()) @db.Timestamptz(6)
+  reference             String         @unique
+  status                ShipmentStatus @default(DRAFT)
+  destination           String
+  transporterReference  String
+  plannedAt             DateTime       @db.Timestamptz(6)
+  shippedAt             DateTime?      @db.Timestamptz(6)
+  idempotencyKey        String         @unique
+  orderId               String         @db.Uuid
+  order                 SalesOrder     @relation("Shipment_order", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById           String         @db.Uuid
+  createdBy             User           @relation("Shipment_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentItem_shipment ShipmentItem[] @relation("ShipmentItem_shipment")
+
+  @@index([orderId])
+  @@index([createdById])
+}
+
+model ShipmentItem {
+  returnLine ShipmentReturnLine?
+  id                                 String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                          DateTime                @default(now()) @db.Timestamptz(6)
+  lineNumber                         Int
+  quantity                           Decimal                 @db.Decimal(20, 6)
+  shipmentId                         String                  @db.Uuid
+  shipment                           Shipment                @relation("ShipmentItem_shipment", fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderItemId                        String                  @db.Uuid
+  orderItem                          OrderItem               @relation("ShipmentItem_orderItem", fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receiptId                          String                  @db.Uuid
+  receipt                            PreDeliveryReceipt      @relation("ShipmentItem_receipt", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitId                             String                  @db.Uuid
+  unit                               Unit                    @relation("ShipmentItem_unit", fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  finishedStockMovement_shipmentItem FinishedStockMovement[] @relation("FinishedStockMovement_shipmentItem")
+
+  @@unique([shipmentId, lineNumber])
+  @@index([shipmentId])
+  @@index([orderItemId])
+  @@index([receiptId])
+  @@index([unitId])
+}
+
+model OrderFulfillmentEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  orderId String @db.Uuid
+  order SalesOrder @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentId String @db.Uuid
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version Int
+  action String
+  fromStatus OrderStatus
+  toStatus OrderStatus
+  reason String
+  idempotencyKey String @unique
+
+  @@unique([orderId, version])
+  @@unique([shipmentId, action])
+  @@index([actorId])
+}
+
+model ShipmentReturnRequest {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  shipmentId String @unique @db.Uuid
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason String
+  idempotencyKey String @unique
+  receipt ShipmentReturnReceipt?
+
+  @@index([actorId])
+}
+
+model ShipmentReturnReceipt {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  shipmentId String @unique @db.Uuid
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  requestId String @unique @db.Uuid
+  request ShipmentReturnRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  returnedAt DateTime @db.Timestamptz(6)
+  reason String
+  idempotencyKey String @unique
+  lines ShipmentReturnLine[]
+
+  @@index([actorId])
+}
+
+model ShipmentReturnLine {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receiptId String @db.Uuid
+  receipt ShipmentReturnReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentItemId String @unique @db.Uuid
+  shipmentItem ShipmentItem @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity Decimal @db.Decimal(20, 6)
+  location String
+
+  @@index([receiptId])
+}
+
+model FinishedStockMovement {
+  id                             String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                      DateTime                @default(now()) @db.Timestamptz(6)
+  reference                      String                  @unique
+  idempotencyKey                 String                  @unique
+  kind                           MovementKind
+  quantityDelta                  Decimal                 @db.Decimal(20, 6)
+  reason                         String
+  lotId                          String                  @db.Uuid
+  lot                            FinishedGoodsLot        @relation("FinishedStockMovement_lot", fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receiptId                      String?                 @db.Uuid
+  receipt                        PreDeliveryReceipt?     @relation("FinishedStockMovement_receipt", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentItemId                 String?                 @db.Uuid
+  shipmentItem                   ShipmentItem?           @relation("FinishedStockMovement_shipmentItem", fields: [shipmentItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId                        String                  @db.Uuid
+  actor                          User                    @relation("FinishedStockMovement_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversesId                     String?                 @db.Uuid
+  reverses                       FinishedStockMovement?  @relation("FinishedStockMovement_reverses", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  finishedStockMovement_reverses FinishedStockMovement[] @relation("FinishedStockMovement_reverses")
+
+  @@index([lotId])
+  @@index([receiptId])
+  @@index([shipmentItemId])
+  @@index([actorId])
+  @@index([reversesId])
+}
+
+model OutboxEvent {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime       @default(now()) @db.Timestamptz(6)
+  eventType          String
+  entityType         String
+  entityId           String         @db.Uuid
+  payload            Json
+  deduplicationKey   String         @unique
+  status             OutboxStatus   @default(PENDING)
+  attempts           Int            @default(0)
+  availableAt        DateTime       @default(now()) @db.Timestamptz(6)
+  lockedAt           DateTime?      @db.Timestamptz(6)
+  deliveredAt        DateTime?      @db.Timestamptz(6)
+  lastError          String?
+  actorId            String?        @db.Uuid
+  actor              User?          @relation("OutboxEvent_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  notification_event Notification[] @relation("Notification_event")
+
+  @@index([status, availableAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+}
+
+model Notification {
+  department       String @default("MANAGEMENT")
+  acknowledgementDueAt DateTime? @db.Timestamptz(6)
+  escalatedAt DateTime? @db.Timestamptz(6)
+  activities NotificationActivity[]
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt        DateTime             @default(now()) @db.Timestamptz(6)
+  title            String
+  message          String
+  link             String
+  priority         NotificationPriority @default(NORMAL)
+  deduplicationKey String               @unique
+  readAt           DateTime?            @db.Timestamptz(6)
+  acknowledgedAt   DateTime?            @db.Timestamptz(6)
+  eventId          String               @db.Uuid
+  event            OutboxEvent          @relation("Notification_event", fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recipientId      String               @db.Uuid
+  recipient        User                 @relation("Notification_recipient", fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([recipientId, readAt, createdAt])
+  @@index([eventId])
+  @@index([acknowledgedAt, acknowledgementDueAt])
+  @@index([recipientId])
+}
+
+model NotificationPreference {
+ userId String @id @db.Uuid
+ user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ mutedDepartments String[] @default([])
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+
+model NotificationActivity {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ notificationId String @db.Uuid
+ notification Notification @relation(fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ actorId String? @db.Uuid
+ actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ action String
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ @@unique([notificationId, action])
+}
+
+model AuditEntry {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  action       String
+  entityType   String
+  entityId     String   @db.Uuid
+  priorState   Json?
+  currentState Json
+  reason       String
+  actorId      String   @db.Uuid
+  actor        User     @relation("AuditEntry_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId])
+}
+
+model AuthSession {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash String    @unique @db.Char(64)
+  csrfToken String    @db.Char(64)
+  expiresAt DateTime  @db.Timestamptz(6)
+  revokedAt DateTime? @db.Timestamptz(6)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model LoginThrottle {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  key         String   @unique @db.Char(64)
+  windowStart DateTime @db.Timestamptz(6)
+  attempts    Int
+
+  @@index([windowStart])
+}
+
+enum DefinitionKind {
+  BOM
+  TEMPLATE
+  QC
+}
+
+model DefinitionReview {
+  id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt         DateTime                   @default(now()) @db.Timestamptz(6)
+  kind              DefinitionKind
+  reviewerRole      Role
+  decision          ApprovalStatus
+  reason            String
+  evidenceReference String
+  idempotencyKey    String                     @unique
+  actorId           String                     @db.Uuid
+  actor             User                       @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bomId             String?                    @db.Uuid
+  bom               BomRevision?               @relation(fields: [bomId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  templateId        String?                    @db.Uuid
+  template          ProductionTemplateVersion? @relation(fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  specificationId   String?                    @db.Uuid
+  specification     QCSpecification?           @relation(fields: [specificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([bomId, reviewerRole])
+  @@unique([templateId, reviewerRole])
+  @@unique([specificationId, reviewerRole])
+  @@index([actorId, createdAt])
+}
+
+enum OrderAction {
+  CONFIRM
+  ACCEPT
+  REQUEST_CLARIFICATION
+  RESPOND_CLARIFICATION
+}
+
+model OrderTransition {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  orderId        String       @db.Uuid
+  order          SalesOrder   @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId        String       @db.Uuid
+  actor          User         @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  action         OrderAction
+  fromStatus     OrderStatus?
+  toStatus       OrderStatus
+  version        Int
+  reason         String
+  idempotencyKey String       @unique
+
+  @@unique([orderId, version])
+  @@index([actorId, createdAt])
+}
+
+model CustomerForecast {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ reference String @unique
+ customerId String @db.Uuid
+ customer Customer @relation(fields:[customerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ contractId String? @db.Uuid
+ contract ContractReference? @relation(fields:[contractId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ lines ForecastLine[]
+}
+model ForecastLine {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ forecastId String @db.Uuid
+ forecast CustomerForecast @relation(fields:[forecastId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ productId String @db.Uuid
+ product Product @relation(fields:[productId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ unitId String @db.Uuid
+ unit Unit @relation(fields:[unitId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ revisions ForecastRevision[]
+ consumptions ForecastConsumption[]
+}
+model ForecastRevision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ lineId String @db.Uuid
+ line ForecastLine @relation(fields:[lineId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ version Int
+ bucket String
+ periodStart DateTime @db.Timestamptz(6)
+ periodEnd DateTime @db.Timestamptz(6)
+ expectedAt DateTime @db.Timestamptz(6)
+ quantity Decimal @db.Decimal(20,6)
+ source String
+ confidence String
+ sourceReference String
+ notes String
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ reviews ForecastReview[]
+ consumptions ForecastConsumption[]
+ demandLines DemandPlanLine[]
+ @@unique([lineId,version])
+ @@index([periodStart,periodEnd])
+}
+model ForecastReview {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ revisionId String @unique @db.Uuid
+ revision ForecastRevision @relation(fields:[revisionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decision String
+ reason String
+}
+model ForecastConsumption {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ orderItemId String @unique @db.Uuid
+ orderItem OrderItem @relation(fields:[orderItemId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ lineId String @db.Uuid
+ line ForecastLine @relation(fields:[lineId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ revisionId String @db.Uuid
+ revision ForecastRevision @relation(fields:[revisionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ quantity Decimal @db.Decimal(20,6)
+ @@unique([orderItemId,lineId])
+}
+model DemandPlan {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ cutoff DateTime @db.Timestamptz(6)
+ fromAt DateTime @db.Timestamptz(6)
+ toAt DateTime @db.Timestamptz(6)
+ bucket String
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ lines DemandPlanLine[]
+ planningRuns PlanningRun[]
+ productionPlans ProductionPlan[]
+}
+model DemandPlanLine {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ planId String @db.Uuid
+ plan DemandPlan @relation(fields:[planId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ productId String @db.Uuid
+ product Product @relation(fields:[productId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ unitId String @db.Uuid
+ unit Unit @relation(fields:[unitId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ orderItemId String? @db.Uuid
+ orderItem OrderItem? @relation(fields:[orderItemId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ revisionId String? @db.Uuid
+ revision ForecastRevision? @relation(fields:[revisionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ source String
+ needAt DateTime @db.Timestamptz(6)
+ quantity Decimal @db.Decimal(20,6)
+ snapshot Json
+ @@index([planId,needAt])
+}
+
+model PlanningRun {
+ id                  String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt           DateTime               @default(now()) @db.Timestamptz(6)
+ idempotencyKey      String                 @unique
+ reason              String
+ cutoff              DateTime               @db.Timestamptz(6)
+ fromAt              DateTime               @db.Timestamptz(6)
+ toAt                DateTime               @db.Timestamptz(6)
+ bucket              String
+ demandPlanId        String?                @db.Uuid
+ demandPlan          DemandPlan?            @relation(fields: [demandPlanId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ actorId             String                 @db.Uuid
+ actor               User                   @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ assumptions         Json
+ projections         PlanningProjection[]
+ recommendations     PurchaseRecommendation[]
+
+ @@index([createdAt])
+ @@index([demandPlanId])
+}
+
+model PlanningProjection {
+ id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt            DateTime     @default(now()) @db.Timestamptz(6)
+ runId                String       @db.Uuid
+ run                  PlanningRun  @relation(fields: [runId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ materialId           String       @db.Uuid
+ material             RawMaterial  @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ unitId               String       @db.Uuid
+ unit                 Unit         @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ periodStart          DateTime     @db.Timestamptz(6)
+ periodEnd            DateTime     @db.Timestamptz(6)
+ grossRequirement     Decimal      @db.Decimal(20, 6)
+ openingInventory     Decimal      @db.Decimal(20, 6)
+ reservations         Decimal      @db.Decimal(20, 6)
+ scheduledReceipts    Decimal      @db.Decimal(20, 6)
+ safetyStock          Decimal      @db.Decimal(20, 6)
+ endingInventory      Decimal      @db.Decimal(20, 6)
+ shortage             Decimal      @db.Decimal(20, 6)
+ plannedPurchase      Decimal      @db.Decimal(20, 6)
+ latestOrderAt        DateTime?    @db.Timestamptz(6)
+ infeasible           Boolean      @default(false)
+ trace                Json
+
+ @@unique([runId, materialId, periodStart])
+ @@index([runId, periodStart])
+ @@index([materialId])
+}
+
+model PurchaseRecommendation {
+ id                  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt           DateTime    @default(now()) @db.Timestamptz(6)
+ runId               String      @db.Uuid
+ run                 PlanningRun @relation(fields: [runId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ materialId          String      @db.Uuid
+ material            RawMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ unitId              String      @db.Uuid
+ unit                Unit        @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ supplierId          String?     @db.Uuid
+ supplier            Supplier?   @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ quantity            Decimal     @db.Decimal(20, 6)
+ needAt              DateTime    @db.Timestamptz(6)
+ latestOrderAt       DateTime    @db.Timestamptz(6)
+ currency            String      @db.Char(3)
+ estimatedUnitCost   Decimal     @db.Decimal(20, 6)
+ exchangeRate        Decimal     @db.Decimal(20, 6)
+ landedCost          Decimal     @db.Decimal(20, 6)
+ baseCurrencyBudget  Decimal     @db.Decimal(20, 6)
+ infeasible          Boolean     @default(false)
+ status              String
+ assumptions         Json
+ paymentMilestones   Json
+
+ @@unique([runId, materialId, needAt])
+ @@index([runId])
+}
+
+model ProductionPlan {
+ id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt       DateTime       @default(now()) @db.Timestamptz(6)
+ updatedAt       DateTime       @updatedAt @db.Timestamptz(6)
+ idempotencyKey  String         @unique
+ reference       String         @unique
+ status          String         @default("DRAFT")
+ version         Int            @default(0)
+ fromAt          DateTime       @db.Timestamptz(6)
+ toAt            DateTime       @db.Timestamptz(6)
+ demandPlanId    String?        @db.Uuid
+ demandPlan      DemandPlan?    @relation(fields: [demandPlanId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ actorId         String         @db.Uuid
+ actor           User           @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ approvedById    String?        @db.Uuid
+ approvedBy      User?          @relation("ProductionPlanApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ approvedAt      DateTime?      @db.Timestamptz(6)
+ reason          String
+ exceptions      Json
+ plannedBatches  PlannedBatch[]
+
+ @@index([status, fromAt])
+ @@index([demandPlanId])
+}
+
+model PlannedBatch {
+ id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt       DateTime       @default(now()) @db.Timestamptz(6)
+ planId          String         @db.Uuid
+ plan            ProductionPlan @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ orderItemId     String?        @db.Uuid
+ orderItem       OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ productId       String         @db.Uuid
+ product         Product        @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ unitId          String         @db.Uuid
+ unit            Unit           @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ workCenterId    String         @db.Uuid
+ workCenter      WorkCenter     @relation(fields: [workCenterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ plannedQuantity Decimal        @db.Decimal(20, 6)
+ plannedStartAt  DateTime       @db.Timestamptz(6)
+ plannedEndAt    DateTime       @db.Timestamptz(6)
+ actualStartAt   DateTime?      @db.Timestamptz(6)
+ actualEndAt     DateTime?      @db.Timestamptz(6)
+ actualQuantity  Decimal        @default(0) @db.Decimal(20, 6)
+ status          String         @default("DRAFT")
+ delayReason     String?
+ responsibility  String?
+ revisionVersion Int            @default(0)
+ trace           Json
+
+ @@unique([planId, orderItemId, plannedStartAt])
+ @@index([workCenterId, plannedStartAt])
+ @@index([productId])
+}
+
+model WorkCenter {
+ id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ code          String         @unique
+ name          String
+ active        Boolean        @default(true)
+ capacityPerDay Decimal       @db.Decimal(20, 6)
+ unitId        String         @db.Uuid
+ unit          Unit           @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+ maintenance   Json
+ shifts        Json
+ plannedBatches PlannedBatch[]
+
+ @@index([unitId])
+}

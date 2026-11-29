@@ -38,8 +38,17 @@ export class OrderNotifications implements OnApplicationBootstrap,OnModuleDestro
  }
  async alert(tx:OrderTx,type:string,id:string,entityType:string,link:string,message:string,key:string){
   const deduplicationKey='alert:'+type+':'+key;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${deduplicationKey},0))::text`;
   if(await tx.outboxEvent.findUnique({where:{deduplicationKey}}))return;
   await this.create(tx,{eventType:type,entityId:id,entityType,deduplicationKey,payload:{link,message,reference:id}});
+ }
+ async reportReady(tx:OrderTx,input:{reportRunId:string;ownerId:string;link:string;title:string}){
+  // Internal producer hook for Prompt 18; owner authorization is rechecked at delivery.
+  if(!input.link.startsWith('/reports/')||input.link.startsWith('//'))throw new Error('A local report source link is required');
+  const deduplicationKey='report-ready:'+input.reportRunId+':'+input.ownerId;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${deduplicationKey},0))::text`;
+  if(await tx.outboxEvent.findUnique({where:{deduplicationKey}}))return;
+  await this.create(tx,{eventType:'REPORT_READY',entityType:'ReportRun',entityId:input.reportRunId,deduplicationKey,payload:{recipientId:input.ownerId,link:input.link,reference:input.title}});
  }
  private async deliver(tx:OrderTx,event:OutboxEvent){
   const policy=notificationPolicy(event.eventType);if(!policy)throw new Error('Unknown notification event');
@@ -111,11 +120,11 @@ export class OrderNotifications implements OnApplicationBootstrap,OnModuleDestro
    const latest=await tx.planningRun.findFirst({orderBy:{createdAt:'desc'},include:{recommendations:{where:{status:'PROPOSED',latestOrderAt:{lte:new Date(Date.now()+7*86400000)}}},projections:{where:{shortage:{gt:0}}}}});
    const emit=async(type:string,id:string,entityType:string,link:string,message:string)=>{const key='alert:'+type+':'+id;if(await tx.outboxEvent.findUnique({where:{deduplicationKey:key}}))return;await this.create(tx,{eventType:type,entityId:id,entityType,deduplicationKey:key,payload:{link,message,reference:id}});};
    if(latest){for(const r of latest.recommendations)await emit('PURCHASE_DEADLINE',r.id,'PurchaseRecommendation','/planning','Purchase recommendation placement deadline: '+r.latestOrderAt.toISOString()+'. Finance approval is required before commitment.');for(const p of latest.projections)await emit('PROJECTED_SHORTAGE',p.id,'PlanningProjection','/planning','Projected material balance is below the planned safety requirement. Review the planning snapshot.');}
-   const late=await tx.purchaseRequest.findMany({where:{workflowManaged:true,purchaseReference:{not:null},status:{in:['APPROVED','PARTIALLY_RECEIVED']},purchaseRequestLine_request:{some:{needAt:{lt:new Date()}}}},take:100});
-   for(const p of late)await emit('IMPORT_DELAY',p.id,'PurchaseRequest','/procurement/requests/'+p.id,'Required receipt date has passed; verify supplier/import progress.');
+   const late=await tx.purchaseRequest.findMany({where:{workflowManaged:true,purchaseReference:{not:null},status:{in:['APPROVED','PARTIALLY_RECEIVED']},purchaseRequestLine_request:{some:{needAt:{lt:new Date()},material:{imported:true}}}},include:{purchaseRequestLine_request:{include:{material:true,goodsReceiptLine_purchaseLine:true}}},orderBy:{createdAt:'asc'},take:100});
+   for(const p of late)if(p.purchaseRequestLine_request.some(l=>l.material.imported&&l.needAt<new Date()&&l.quantity.gt(l.goodsReceiptLine_purchaseLine.reduce((sum,r)=>sum.plus(r.quantity),new Prisma.Decimal(0)))))await emit('IMPORT_DELAY',p.id,'PurchaseRequest','/procurement/requests/'+p.id,'Required imported-material receipt date has passed with quantity outstanding; verify supplier/import progress.');
    const plans=await tx.productionPlan.findMany({where:{status:{in:['DRAFT','APPROVED']}},orderBy:{createdAt:'desc'},take:100});
    for(const p of plans){const exceptions=p.exceptions as {code:string}[];if(Array.isArray(exceptions)&&exceptions.some(e=>e.code==='CAPACITY_CONFLICT'))await emit('CAPACITY_CONFLICT',p.id,'ProductionPlan','/planning','Production plan contains a capacity conflict. Review the saved exceptions.');}
-   const orders=await tx.salesOrder.findMany({where:{status:{in:['CONFIRMED','ACCEPTED','PARTIALLY_SHIPPED']},deliveryDueAt:{lt:new Date(Date.now()+3*86400000)}},take:100});
+   const orders=await tx.salesOrder.findMany({where:{status:{in:['CONFIRMED','ACCEPTED','IN_PRODUCTION','PARTIALLY_SHIPPED']},deliveryDueAt:{lt:new Date(Date.now()+3*86400000)}},orderBy:{deliveryDueAt:'asc'},take:100});
    for(const o of orders)await emit('DELIVERY_RISK',o.id,'SalesOrder','/orders/'+o.id,'Open order is due within three days or overdue. Review production and dispatch readiness.');
   },{timeout:15000});
  }

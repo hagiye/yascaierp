@@ -1,7 +1,7 @@
 import type { Permission,Role } from '@yascai/shared';
 export type Department='MARKETING'|'PRODUCTION'|'STORE'|'PROCUREMENT'|'FINANCE'|'QC'|'QA'|'DISPATCH'|'PLANNING'|'MANAGEMENT'|'REPORTING';
 type Policy={roles:Role[];permissions:Permission[];department:Department;priority:'NORMAL'|'HIGH'|'CRITICAL';acknowledgeHours:number|null;escalateTo:Role[]};
-const group=(names:string[],department:Department,roles:Role[],permissions:Permission[],priority:Policy['priority']='NORMAL',hours:number|null=null):Record<string,Policy>=>Object.fromEntries(names.map(name=>[name,{roles,permissions,department,priority,acknowledgeHours:hours,escalateTo:hours?['GENERAL_MANAGER']:[]}]));
+const group=<const T extends readonly string[]>(names:T,department:Department,roles:Role[],permissions:Permission[],priority:Policy['priority']='NORMAL',hours:number|null=null):Record<T[number],Policy>=>Object.fromEntries(names.map(name=>[name,{roles,permissions,department,priority,acknowledgeHours:hours,escalateTo:hours?['GENERAL_MANAGER']:[]}])) as Record<T[number],Policy>;
 export const notificationPolicies={
  ...group(['ORDER_CONFIRMED'],'MARKETING',['FINANCE','STORE','PRODUCTION'],['orders.read'],'HIGH',24),
  ...group(['ORDER_ACCEPTED'],'PRODUCTION',['MARKETING','FINANCE','STORE'],['orders.read']),

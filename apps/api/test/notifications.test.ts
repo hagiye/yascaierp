@@ -8,6 +8,7 @@ import { OrderNotifications,visibleNotificationWhere } from '../src/orders/notif
 import { notificationPolicies,notificationPolicy } from '../src/orders/notification-policy.js';
 import type { DatabaseService } from '../src/database.service.js';
 import type { OrderTx } from '../src/orders/transaction.js';
+import { Prisma } from '../src/generated/prisma/client.js';
 function actor(roles:Role[]):SessionUser{return {id:randomUUID(),displayName:'DEMO/UNAPPROVED',email:'demo@example.invalid',developmentOnly:true,roles,permissions:permissionsForRoles(roles)};}
 type Row={id:string;eventType:string;createdAt:Date;payload:object;status?:string;entityId:string};
 function harness(roles:Role[],mutedDepartments:string[]=[]){
@@ -61,4 +62,43 @@ test('repeated alert detection persists one outbox event per source key',async()
 });
 test('unknown event cannot silently commit an unsupported notification',async()=>{
  const h=harness(['PRODUCTION']);await assert.rejects(()=>h.service.publishWorkflow(h.tx,{id:randomUUID(),entityType:'ProductionBatch',actorId:h.user.id,key:randomUUID(),requestHash:'demo',reason:'DEMO/UNAPPROVED',action:'UNKNOWN_EVENT',roles:[],link:'/manufacturing'}),/Missing notification policy/);assert.equal(h.events.length,0);
+});
+test('acknowledgement is idempotent, marks read and records the recipient without changing business state',async()=>{
+ const h=harness(['QA_MANAGER']);const id=randomUUID(),row={id,readAt:null as Date|null,acknowledgedAt:null as Date|null};let activities=0;
+ const tx=h.tx as unknown as Record<string,unknown>;
+ tx.$queryRaw=async()=>[{id}];
+ tx.notification={findFirst:async({where}:{where:unknown})=>{assert.ok(JSON.stringify(where).includes(h.user.id));return row;},update:async({data}:{data:object})=>Object.assign(row,data)};
+ tx.notificationActivity={create:async({data}:{data:{actorId:string;action:string}})=>{assert.equal(data.actorId,h.user.id);assert.equal(data.action,'ACKNOWLEDGED');activities++;}};
+ await h.service.acknowledge(id,h.user);const first=row.acknowledgedAt;await h.service.acknowledge(id,h.user);assert.ok(row.readAt);assert.equal(row.acknowledgedAt,first);assert.equal(activities,1);assert.equal(h.events.length,0);
+});
+test('foreign or revoked recipients cannot read or acknowledge a notification',async()=>{
+ const h=harness(['QC_TECHNICIAN']);const tx=h.tx as unknown as Record<string,unknown>;tx.$queryRaw=async()=>[];tx.notification={findFirst:async()=>null};
+ await assert.rejects(()=>h.service.acknowledge(randomUUID(),h.user),/Notification not found/);await assert.rejects(()=>h.service.read(randomUUID(),h.user),/Notification not found/);
+});
+test('overdue escalation creates one linked durable event and append-only activity',async()=>{
+ const h=harness(['GENERAL_MANAGER']);const id=randomUUID(),event={id:randomUUID(),eventType:'QC_FAILED',entityType:'ProductionBatch',entityId:randomUUID(),payload:{title:'QC FAILED'}};let escalated=false,activities=0;
+ const tx=h.tx as unknown as Record<string,unknown>;tx.$queryRaw=async()=>escalated?[]:[{id}];
+ tx.notification={...(tx.notification as object),findUniqueOrThrow:async()=>({id,event,link:'/qc'}),update:async()=>{escalated=true;}};
+ tx.notificationActivity={create:async({data}:{data:{action:string}})=>{assert.equal(data.action,'ESCALATED');activities++;}};
+ assert.equal(await h.service.escalateOnce(),1);assert.equal(await h.service.escalateOnce(),0);assert.equal(h.events.length,1);assert.equal(activities,1);assert.equal(h.notifications[0]!.priority,'CRITICAL');assert.equal(h.notifications[0]!.acknowledgementDueAt,null);
+ assert.equal((h.events[0]!.payload as {originalNotificationId:string}).originalNotificationId,id);
+});
+test('all configured recipients have permission for their event and report-ready requires an owner',async()=>{
+ for(const policy of Object.values(notificationPolicies))for(const role of policy.roles)assert.ok(policy.permissions.some(p=>permissionsForRoles([role]).includes(p)),role+' '+policy.department);
+ const h=harness(['FINANCE']);await h.service.reportReady(h.tx,{reportRunId:randomUUID(),ownerId:h.user.id,link:'/reports/runs/demo',title:'DEMO/UNAPPROVED report'});assert.equal(h.notifications.length,1);assert.equal(h.events[0]!.eventType,'REPORT_READY');await assert.rejects(()=>h.service.reportReady(h.tx,{reportRunId:randomUUID(),ownerId:h.user.id,link:'https://example.invalid',title:'DEMO/UNAPPROVED'}));
+});
+test('alert scans link persisted planning, outstanding import, capacity and delivery evidence and deduplicate repeats',async()=>{
+ const h=harness(['PRODUCTION']),tx=h.tx as unknown as Record<string,unknown>;
+ const recommendation=randomUUID(),projection=randomUUID(),purchase=randomUUID(),plan=randomUUID(),order=randomUUID();
+ tx.planningRun={findFirst:async()=>({recommendations:[{id:recommendation,latestOrderAt:new Date(0)}],projections:[{id:projection}]})};
+ tx.purchaseRequest={findMany:async()=>[{id:purchase,purchaseRequestLine_request:[{material:{imported:true},needAt:new Date(0),quantity:new Prisma.Decimal('10.123456'),goodsReceiptLine_purchaseLine:[{quantity:new Prisma.Decimal('10.123455')}]}]}]};
+ tx.productionPlan={findMany:async()=>[{id:plan,exceptions:[{code:'CAPACITY_CONFLICT'}]}]};
+ tx.salesOrder={findMany:async()=>[{id:order}]};
+ await h.service.scanOnce();assert.deepEqual(h.events.map(e=>e.eventType).sort(),['PURCHASE_DEADLINE','PROJECTED_SHORTAGE','IMPORT_DELAY','CAPACITY_CONFLICT','DELIVERY_RISK'].sort());
+ assert.ok(h.events.some(e=>e.entityId===purchase));assert.ok(h.events.some(e=>e.entityId===order));await h.service.scanOnce();assert.equal(h.events.length,5);
+});
+test('legacy bell response preserves its strict contract when the center adds metadata',async()=>{
+ const h=harness(['PRODUCTION']);const now=new Date().toISOString(),id=randomUUID();
+ h.service.center=async()=>({items:[{id,title:'DEMO/UNAPPROVED',message:'QC hold',link:'/qc',createdAt:now,readAt:null,priority:'CRITICAL',department:'QC',eventType:'QC_FAILED',acknowledgedAt:null,acknowledgementDueAt:now,escalatedAt:null,activity:[]}],unreadCount:1,total:1,hasMore:false});
+ assert.deepEqual(await h.service.list(h.user),{items:[{id,title:'DEMO/UNAPPROVED',message:'QC hold',link:'/qc',createdAt:now,readAt:null}],unreadCount:1,hasMore:false});
 });

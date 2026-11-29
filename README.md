@@ -1,6 +1,6 @@
 # YASCAI SmartERP
 
-Proposed MVP for YASCAI & Family PLC. Prompts 01-04 provide the local foundation, business schema, authentication, role workspaces and six-product specification catalog. Order-to-shipment pages remain explicitly labeled placeholders.
+Proposed MVP for YASCAI & Family PLC. Prompts 01-06 provide the local foundation, authentication, six-product specification catalog, confirmed orders and Store material demand/reservation/issue workflow. Later business modules remain labeled placeholders.
 
 ## Local setup
 
@@ -56,3 +56,21 @@ Follow [implementation.md](implementation.md) sequentially and [AGENTS.md](AGENT
 The initial Prompt 00 repository contained the playbook and documentation; a partial Prompt 01 scaffold was present when this request began. No supplied HTML prototype or Git repository was found. This proposed MVP does not authorize replacement or migration of the existing system. Ashwa Technologies support has three months remaining; prior UAT was signed off and the previous implementation fully paid. Nothing has been deployed to company systems.
 
 Prompt 04: open **Products & Specifications** after login. `npm run seed:catalog` adds six DEMO/UNAPPROVED configurations without rotating user passwords. See [product definitions](docs/product-definitions.md), including the required QA/Production review checkpoint. No real recipe or QC limit is approved. Full content authoring uses validated APIs; the UI provides viewers, new product entry, cloning and review actions.
+
+Prompt 06: open **Materials** for accepted-order BOM demand, warehouse availability, shortages, planned batch allocations and Store reservations/issues. See [material workflow and scope](docs/materials.md) and [verification](docs/prompt-06-verification.md). Approved non-demo specifications and reviewed incoming stock are required; demo seeds remain blocked. No procurement spending or production execution is enabled by material allocation.
+
+Prompt 07: open **Procurement**, **Finance Approvals** and **Incoming QC** for linked shortage purchases, independent budget decisions, partial receipts into quarantine and reviewed incoming stock release. Run `npm run db:migrate` for migration 07. See [workflow, APIs and required business review](docs/procurement.md) and [verification](docs/prompt-07-verification.md). Actual Store/Procurement/Finance sign-off remains required; manufacturing execution remains Prompt 08.
+
+Prompt 08: **Manufacturing** initializes the existing allocation batch after full material issue and displays frozen stages, mandatory QC locks and append-only process submissions. See [manufacturing workflow](docs/manufacturing.md) and [verification](docs/prompt-08-verification.md).
+
+Prompt 09: **QC** records stage measurements, independent reviews, immutable failures and QA-authorized rework/retests. QA must resolve blocking nonconformities after a successful authorized retest. See [quality workflow and required QA review](docs/quality.md) and [verification](docs/prompt-09-verification.md).
+
+Prompt 10: **QA Release** shows the full batch dossier, final Production/packaging evidence, current final QC and independent QA decisions. Corrections require fresh records and QC; released records are immutable. See [final inspection/release](docs/final-release.md) and [verification](docs/prompt-10-verification.md).
+
+Prompt 11: **Pre-Delivery** provides QA-released transfers, actual Store receipts, discrepancies and immutable stock history. Requested transfers create no available stock until Store receives them. See [warehouse workflow](docs/pre-delivery.md) and [verification](docs/prompt-11-verification.md).
+
+Prompt 12: **Shipping** confirms actual receipt allocations, partial/full fulfillment and printable delivery notes. Dispatch requests returns; Store must confirm full physical receipt before stock is restored. See [shipping workflow and required business review](docs/shipping.md) and [verification](docs/prompt-12-verification.md).
+
+Prompt 13: **Forecasting** records immutable reviewed customer estimates, confirmed-order consumption, explainable historical baselines and versioned consolidated demand snapshots. See [forecasting rules](docs/forecasting.md). Forecasts provide no purchasing or production authority.
+
+Prompt 17: **Notification center** now reads persisted recipient-scoped events with server filters, acknowledgement history, normal-priority preferences and overdue escalation. The bell links to this center. Apply the notification migration before starting the API. See [notification policies and worker behavior](docs/notifications.md) and [verification and blockers](docs/prompt-17-verification.md). Report readiness has a producer hook for Prompt 18; no email/SMS or report scheduler is claimed.

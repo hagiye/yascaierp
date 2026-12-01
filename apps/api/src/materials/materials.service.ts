@@ -1,3 +1,4 @@
+import { incomingUsableOnHand } from './incoming-balance.js';
 import { ConflictException,Inject,Injectable,NotFoundException } from '@nestjs/common';
 import { materialRequestViewSchema,materialsOverviewSchema,materialOptionsSchema,type MaterialRequestInput,type AllocationInput,type ReservationInput,type MaterialIssueInput,type SessionUser,type Availability } from '@yascai/shared';
 import { DatabaseService } from '../database.service.js';
@@ -67,7 +68,7 @@ export class MaterialsService {
    if(!lot||lot.materialId!==line.materialId||lot.unitId!==line.unitId||!await incomingPassed(tx,lot.id))throw new ConflictException('Only matching incoming-QC-passed stock lots are usable');
    const committed=await tx.stockReservation.aggregate({where:{requestLineId:line.id,status:{in:['ACTIVE','ISSUED']}},_sum:{quantity:true}});
    const quantity=new D(input.quantity);
-   if(quantity.gt(new D(line.quantity.toFixed()).minus(committed._sum.quantity?.toFixed()??'0'))||quantity.gt(new D(lot.onHandQuantity.toFixed()).minus(lot.reservedQuantity.toFixed())))throw new ConflictException('Insufficient available stock or demand already allocated');
+   if(quantity.gt(new D(line.quantity.toFixed()).minus(committed._sum.quantity?.toFixed()??'0'))||quantity.gt(incomingUsableOnHand(lot).minus(lot.reservedQuantity.toFixed())))throw new ConflictException('Insufficient available stock or demand already allocated');
    const reservation=await tx.stockReservation.create({data:{reference:'RES-'+input.idempotencyKey,idempotencyKey:input.idempotencyKey,lotId:lot.id,requestLineId:line.id,batchId:request.batch.id,quantity:input.quantity,createdById:actor.id}});
    await tx.rawMaterialLot.update({where:{id:lot.id},data:{reservedQuantity:{increment:input.quantity},version:{increment:1}}});
    await this.evidence(tx,id,actor,input,hash,'MATERIAL_RESERVED',{lotReserved:lot.reservedQuantity.toFixed()},{reservationId:reservation.id,batchId:request.batch.id,lotId:lot.id,quantity:input.quantity});return id;
@@ -81,7 +82,7 @@ export class MaterialsService {
    await tx.$queryRaw`SELECT id FROM "RawMaterialLot" WHERE id=${first.lotId}::uuid FOR UPDATE`;
    const r=await tx.stockReservation.findUniqueOrThrow({where:{id:reservationId},include:{batch:true,lot:true,requestLine:{include:{request:{include:{order:true}}}}}});
    if(r.status!=='ACTIVE'||r.batch.status!=='PLANNED'||!['ACCEPTED','IN_PRODUCTION','PARTIALLY_SHIPPED'].includes(r.requestLine.request.order.status)||!await incomingPassed(tx,r.lotId))throw new ConflictException('Reservation is already issued or its stock/batch is blocked');
-   if(r.lot.reservedQuantity.lt(r.quantity)||r.lot.onHandQuantity.lt(r.quantity))throw new ConflictException('Stock balance changed');
+   if(r.lot.reservedQuantity.lt(r.quantity)||incomingUsableOnHand(r.lot).lt(r.quantity))throw new ConflictException('Stock balance changed');
    await tx.rawMaterialLot.update({where:{id:r.lotId},data:{onHandQuantity:{decrement:r.quantity},reservedQuantity:{decrement:r.quantity},version:{increment:1}}});
    await tx.stockReservation.update({where:{id:r.id},data:{status:'ISSUED',version:{increment:1}}});
    const movement=await tx.rawStockMovement.create({data:{reference:'ISS-'+input.idempotencyKey,idempotencyKey:input.idempotencyKey,kind:'ISSUE',quantityDelta:r.quantity.negated(),reason:input.reason,lotId:r.lotId,batchId:r.batchId,reservationId:r.id,actorId:actor.id}});
@@ -92,7 +93,7 @@ export class MaterialsService {
   const material=await tx.rawMaterial.findUniqueOrThrow({where:{id:materialId},include:{unit:true}});
   const lots=await tx.rawMaterialLot.findMany({where:{materialId},include:{unit:true},orderBy:{reference:'asc'}});
   let onHand=zero(),released=zero(),reserved=zero();const views=[];
-  for(const lot of lots){const qcPassed=await incomingPassed(tx,lot.id);if(lot.unitId===material.unitId)onHand=onHand.plus(lot.onHandQuantity.toFixed());if(qcPassed){released=released.plus(lot.onHandQuantity.toFixed());reserved=reserved.plus(lot.reservedQuantity.toFixed());}views.push({id:lot.id,reference:lot.reference,status:lot.status,onHand:lot.onHandQuantity.toFixed(),reserved:lot.reservedQuantity.toFixed(),available:qcPassed?lot.onHandQuantity.minus(lot.reservedQuantity).toFixed():'0',qcPassed,unit:named(lot.unit)});}
+  for(const lot of lots){const qcPassed=await incomingPassed(tx,lot.id);if(lot.unitId===material.unitId)onHand=onHand.plus(lot.onHandQuantity.toFixed());if(qcPassed){released=released.plus(incomingUsableOnHand(lot));reserved=reserved.plus(lot.reservedQuantity.toFixed());}views.push({id:lot.id,reference:lot.reference,status:lot.status,onHand:lot.onHandQuantity.toFixed(),reserved:lot.reservedQuantity.toFixed(),available:qcPassed?incomingUsableOnHand(lot).minus(lot.reservedQuantity).toFixed():'0',qcPassed,unit:named(lot.unit)});}
   return {material:named(material),unit:named(material.unit),onHand:onHand.toFixed(),released:released.toFixed(),reserved:reserved.toFixed(),available:released.minus(reserved).toFixed(),lots:views};
  }
  private async view(tx:OrderTx,id:string){

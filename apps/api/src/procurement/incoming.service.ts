@@ -1,5 +1,5 @@
 import { BadRequestException,ConflictException,ForbiddenException,Inject,Injectable,NotFoundException } from '@nestjs/common';
-import { incomingLotViewSchema,incomingSpecViewSchema,incomingOptionsSchema,type IncomingInspection,type IncomingReview,type IncomingSpecInput,type IncomingSpecAction,type SessionUser,type Role } from '@yascai/shared';
+import { incomingLotViewSchema,incomingSpecViewSchema,incomingOptionsSchema,type IncomingPhysical,type IncomingInspection,type IncomingReview,type IncomingSpecInput,type IncomingSpecAction,type SessionUser,type Role } from '@yascai/shared';
 import { DatabaseService } from '../database.service.js';
 import { orderRequest,type OrderTx } from '../orders/transaction.js';
 import { OrderNotifications } from '../orders/notifications.js';
@@ -50,16 +50,31 @@ export class IncomingService {
  }
  async lots(){const lots=await this.db.client.rawMaterialLot.findMany({where:{incomingSpecificationId:{not:null}},orderBy:{createdAt:'desc'},include:{material:true}});return lots.map(l=>({id:l.id,reference:l.reference,status:l.status,material:l.material.name}));}
  async lot(id:string){
-  const l=await this.db.client.rawMaterialLot.findUnique({where:{id},include:{material:true,unit:true,receiptLine:{include:{purchaseLine:true,receipt:true}},frozenChecks:true,qCAttempt_rawLot:{include:{recordedBy:true,qCResult_attempt:true,qCReview_attempt:{include:{reviewer:true}},nonconformity_attempt:true},orderBy:{attemptNumber:'asc'}}}});if(!l?.incomingSpecificationId)throw new NotFoundException('Managed incoming lot not found');
-  return incomingLotViewSchema.parse({id:l.id,reference:l.reference,status:l.status,material:named(l.material),unit:named(l.unit),quantity:l.receivedQuantity.toFixed(),purchaseRequestId:l.receiptLine.purchaseLine.requestId,receiptReference:l.receiptLine.receipt.reference,specificationId:l.incomingSpecificationId,checks:l.frozenChecks.map(c=>({...checkView(c),sourceCheckId:c.sourceCheckId})),attempts:l.qCAttempt_rawLot.map(a=>({id:a.id,reference:a.reference,sampleIdentity:a.sampleIdentity,instrumentReference:a.instrumentReference,observedAt:a.observedAt.toISOString(),recordedBy:a.recordedBy.displayName,results:a.qCResult_attempt.map(r=>({checkId:r.checkId,outcome:r.outcome,numericValue:r.numericValue?.toFixed()??null,qualitativeValue:r.qualitativeValue,evidence:r.evidence})),review:a.qCReview_attempt[0]?{outcome:a.qCReview_attempt[0].outcome,reviewer:a.qCReview_attempt[0].reviewer.displayName,reason:a.qCReview_attempt[0].reason}:null,nonconformities:a.nonconformity_attempt.map(n=>({id:n.id,reference:n.reference,description:n.description}))}))});
+  const l=await this.db.client.rawMaterialLot.findUnique({where:{id},include:{inspectionTasks:{include:{completedBy:true}},material:true,unit:true,receiptLine:{include:{purchaseLine:true,receipt:true}},frozenChecks:true,qCAttempt_rawLot:{include:{recordedBy:true,qCResult_attempt:true,qCReview_attempt:{include:{reviewer:true}},nonconformity_attempt:true},orderBy:{attemptNumber:'asc'}}}});if(!l?.incomingSpecificationId)throw new NotFoundException('Managed incoming lot not found');
+  return incomingLotViewSchema.parse({incomingWorkflowVersion:l.incomingWorkflowVersion,acceptedQuantity:l.acceptedQuantity?.toFixed()??null,rejectedQuantity:l.rejectedQuantity?.toFixed()??null,heldQuantity:l.receivedQuantity.minus(l.acceptedQuantity??(l.status==='RELEASED'?l.receivedQuantity:'0')).minus(l.rejectedQuantity??'0').toFixed(),inspectionTasks:l.inspectionTasks.map(t=>({id:t.id,kind:t.kind,outcome:t.outcome,location:t.location,reason:t.reason,evidence:t.evidence,completedAt:t.completedAt?.toISOString()??null,completedById:t.completedById,completedBy:t.completedBy?.displayName??null})),id:l.id,reference:l.reference,status:l.status,material:named(l.material),unit:named(l.unit),quantity:l.receivedQuantity.toFixed(),purchaseRequestId:l.receiptLine.purchaseLine.requestId,receiptReference:l.receiptLine.receipt.reference,specificationId:l.incomingSpecificationId,checks:l.frozenChecks.map(c=>({...checkView(c),sourceCheckId:c.sourceCheckId})),attempts:l.qCAttempt_rawLot.map(a=>({id:a.id,reference:a.reference,sampleIdentity:a.sampleIdentity,instrumentReference:a.instrumentReference,observedAt:a.observedAt.toISOString(),recordedById:a.recordedById,recordedBy:a.recordedBy.displayName,results:a.qCResult_attempt.map(r=>({checkId:r.checkId,outcome:r.outcome,numericValue:r.numericValue?.toFixed()??null,qualitativeValue:r.qualitativeValue,evidence:r.evidence})),review:a.qCReview_attempt[0]?{outcome:a.qCReview_attempt[0].outcome,reviewer:a.qCReview_attempt[0].reviewer.displayName,reason:a.qCReview_attempt[0].reason}:null,nonconformities:a.nonconformity_attempt.map(n=>({id:n.id,reference:n.reference,description:n.description}))}))});
+ }
+ async physical(id:string,input:IncomingPhysical,actor:SessionUser){
+  if(!actor.roles.includes('STORE')||actor.roles.includes('PRODUCTION'))throw new ForbiddenException('Store receiving authority independent of Production is required');
+  await orderRequest(this.db.client,input.idempotencyKey,actor,'INCOMING_PHYSICAL_RECORDED',{id,...input},async(tx,hash)=>{
+   await tx.$queryRaw`SELECT id FROM "RawMaterialLot" WHERE id=${id}::uuid FOR UPDATE`;
+   const lot=await tx.rawMaterialLot.findUnique({where:{id},include:{inspectionTasks:true,receiptLine:{include:{receipt:true}}}});
+   const task=lot?.inspectionTasks.find(t=>t.kind==='PHYSICAL');
+   if(!lot||lot.incomingWorkflowVersion!==1||lot.status!=='QUARANTINED'||task?.outcome!=='PENDING')throw new ConflictException('Pending physical inspection of a controlled quarantined receipt required');
+   if(Date.parse(input.observedAt)>Date.now()||Date.parse(input.observedAt)<lot.receiptLine.receipt.receivedAt.getTime())throw new BadRequestException('Physical inspection time must be between receipt and now');
+   const passed=input.packagingIntact&&input.identityMatches&&input.noVisibleContamination&&input.quantityVerified&&input.storageSuitable;
+   await tx.incomingInspectionTask.update({where:{id:task.id},data:{outcome:passed?'PASS':'FAIL',completedById:actor.id,completedAt:new Date(input.observedAt),location:input.location,reason:input.reason,evidence:{reference:input.evidenceReference,packagingIntact:input.packagingIntact,identityMatches:input.identityMatches,noVisibleContamination:input.noVisibleContamination,quantityVerified:input.quantityVerified,storageSuitable:input.storageSuitable}}});
+   await this.evidence(tx,id,'RawMaterialLot',actor,input,hash,passed?'INCOMING_PHYSICAL_PASSED':'INCOMING_PHYSICAL_FAILED',passed?['QC_TECHNICIAN']:['QA_MANAGER','PROCUREMENT'],{taskId:task.id,outcome:passed?'PASS':'FAIL',location:input.location},{outcome:'PENDING'});return id;
+  });return this.lot(id);
  }
  private independent(actor:SessionUser){if(actor.roles.includes('PRODUCTION')||!actor.roles.includes('QC_TECHNICIAN'))throw new ForbiddenException('An independent QC Technician must inspect and review incoming stock');}
  async record(id:string,input:IncomingInspection,actor:SessionUser){
   this.independent(actor);
   await orderRequest(this.db.client,input.idempotencyKey,actor,'INCOMING_QC_RECORDED',{id,...input},async(tx,hash)=>{
-   await tx.$queryRaw`SELECT id FROM "RawMaterialLot" WHERE id=${id}::uuid FOR UPDATE`;const lot=await tx.rawMaterialLot.findUnique({where:{id},include:{frozenChecks:true,qCAttempt_rawLot:true,receiptLine:{include:{receipt:true}}}});
+   await tx.$queryRaw`SELECT id FROM "RawMaterialLot" WHERE id=${id}::uuid FOR UPDATE`;const lot=await tx.rawMaterialLot.findUnique({where:{id},include:{inspectionTasks:true,frozenChecks:true,qCAttempt_rawLot:true,receiptLine:{include:{receipt:true}}}});
    if(!lot?.incomingSpecificationId||lot.status!=='QUARANTINED'||lot.qCAttempt_rawLot.length)throw new ConflictException('An uninspected quarantined received lot is required; failed evidence cannot be replaced');
+   if(lot.incomingWorkflowVersion===1&&!lot.inspectionTasks.some(t=>t.kind==='PHYSICAL'&&t.outcome==='PASS'))throw new ConflictException('Passing physical receiving inspection is required before laboratory testing');
    if(Date.parse(input.observedAt)>Date.now()||Date.parse(input.observedAt)<lot.receiptLine.receipt.receivedAt.getTime())throw new BadRequestException('Inspection time must be between actual receipt and now');
+   const physical=lot.inspectionTasks.find(t=>t.kind==='PHYSICAL');if(lot.incomingWorkflowVersion===1&&physical?.completedAt&&Date.parse(input.observedAt)<physical.completedAt.getTime())throw new BadRequestException('Laboratory sampling cannot precede physical inspection');
    const spec=await approvedIncoming(tx,lot.incomingSpecificationId,lot.materialId);if(spec.qCCheckDefinition_specification.length!==lot.frozenChecks.length)throw new ConflictException('Frozen incoming criteria are incomplete');
    const results=[];
    for(const check of lot.frozenChecks){const r=input.results.find(r=>r.checkId===check.id);if(check.mandatory&&!r)throw new BadRequestException('All mandatory incoming measurements are required');if(!r)continue;let pass=false;
@@ -76,16 +91,24 @@ export class IncomingService {
  async review(id:string,input:IncomingReview,actor:SessionUser){
   this.independent(actor);
   await orderRequest(this.db.client,input.idempotencyKey,actor,'INCOMING_QC_REVIEW',{id,...input},async(tx,hash)=>{
-   await tx.$queryRaw`SELECT id FROM "RawMaterialLot" WHERE id=${id}::uuid FOR UPDATE`;const lot=await tx.rawMaterialLot.findUnique({where:{id},include:{frozenChecks:true,qCAttempt_rawLot:{include:{qCResult_attempt:true,qCReview_attempt:true}},material:true}});
+   await tx.$queryRaw`SELECT id FROM "RawMaterialLot" WHERE id=${id}::uuid FOR UPDATE`;const lot=await tx.rawMaterialLot.findUnique({where:{id},include:{inspectionTasks:true,frozenChecks:true,qCAttempt_rawLot:{include:{qCResult_attempt:true,qCReview_attempt:true}},material:true}});
    if(!lot?.incomingSpecificationId||lot.status!=='QUARANTINED'||lot.qCAttempt_rawLot.length!==1)throw new ConflictException('Recorded incoming measurements are required');
    if(!lot.material.active||lot.material.demoOnly)throw new ConflictException('Material is not eligible');await approvedIncoming(tx,lot.incomingSpecificationId,lot.materialId);
    const a=lot.qCAttempt_rawLot[0]!;if(a.qCReview_attempt.length)throw new ConflictException('Incoming review is immutable; no force pass or replacement');
+   if(lot.incomingWorkflowVersion===1){if(a.recordedById===actor.id)throw new ForbiddenException('A different QC reviewer must confirm the laboratory results');if(!lot.inspectionTasks.some(t=>t.kind==='PHYSICAL'&&t.outcome==='PASS'))throw new ConflictException('Passing physical inspection required');}
    const required=lot.frozenChecks.filter(c=>c.mandatory);if(!required.length||required.some(c=>!a.qCResult_attempt.some(r=>r.checkId===c.id)))throw new ConflictException('Mandatory results are incomplete');
    const passed=required.every(c=>a.qCResult_attempt.some(r=>r.checkId===c.id&&r.outcome==='PASS'));
+   if(lot.incomingWorkflowVersion===0&&(input.acceptedQuantity!==undefined||input.rejectedQuantity!==undefined))throw new BadRequestException('Legacy receipts retain their original whole-lot review; quantity disposition requires a new controlled receipt');
+   const accepted=new D(input.acceptedQuantity??(lot.incomingWorkflowVersion===1?'0':passed?lot.receivedQuantity.toFixed():'0'));const rejected=new D(input.rejectedQuantity??'0');
+   if(lot.incomingWorkflowVersion===1&&(input.acceptedQuantity===undefined||input.rejectedQuantity===undefined))throw new BadRequestException('Explicit accepted and rejected quantities are required; the remainder stays held');
+   if(accepted.plus(rejected).gt(lot.receivedQuantity)||(!passed&&accepted.gt(0)))throw new ConflictException('Disposition exceeds receipt or attempts to release failed laboratory stock');
    await tx.qCReview.create({data:{attemptId:a.id,reviewerId:actor.id,outcome:passed?'PASS':'FAIL',reason:input.reason}});
    if(!passed)await tx.nonconformity.create({data:{reference:'NC-'+input.idempotencyKey,attemptId:a.id,raisedById:actor.id,description:input.reason,blocking:true}});
-   await tx.rawMaterialLot.update({where:{id},data:{status:passed?'RELEASED':'QUARANTINED',version:{increment:1}}});
-   await this.evidence(tx,id,'RawMaterialLot',actor,input,hash,passed?'INCOMING_QC_PASSED':'INCOMING_QC_FAILED',passed?['STORE','PRODUCTION']:['QA_MANAGER','PROCUREMENT'],{attemptId:a.id,status:passed?'RELEASED':'QUARANTINED'},{status:'QUARANTINED'});return id;
+   const released=passed&&accepted.gt(0);
+   if(lot.incomingWorkflowVersion===1){await tx.incomingInspectionTask.update({where:{lotId_kind:{lotId:id,kind:'LABORATORY'}},data:{outcome:passed?'PASS':'FAIL',completedById:actor.id,completedAt:new Date(),reason:input.reason,evidence:{attemptId:a.id,acceptedQuantity:accepted.toFixed(),rejectedQuantity:rejected.toFixed(),heldQuantity:lot.receivedQuantity.minus(accepted).minus(rejected).toFixed()}}});}
+   if(passed&&accepted.lt(lot.receivedQuantity))await tx.nonconformity.create({data:{reference:'NC-PARTIAL-'+input.idempotencyKey,attemptId:a.id,raisedById:actor.id,description:'Restricted incoming quantity: '+input.reason,blocking:false}});
+   await tx.rawMaterialLot.update({where:{id},data:{status:released?'RELEASED':'QUARANTINED',...(lot.incomingWorkflowVersion===1?{acceptedQuantity:accepted.toFixed(),rejectedQuantity:rejected.toFixed()}:{}),version:{increment:1}}});
+   await this.evidence(tx,id,'RawMaterialLot',actor,input,hash,passed?'INCOMING_QC_PASSED':'INCOMING_QC_FAILED',passed?['STORE','PRODUCTION']:['QA_MANAGER','PROCUREMENT'],{attemptId:a.id,status:released?'RELEASED':'QUARANTINED',acceptedQuantity:accepted.toFixed(),rejectedQuantity:rejected.toFixed(),heldQuantity:lot.receivedQuantity.minus(accepted).minus(rejected).toFixed()},{status:'QUARANTINED'});return id;
   });return this.lot(id);
  }
 }

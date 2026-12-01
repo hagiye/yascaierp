@@ -1,6 +1,6 @@
 import { BadRequestException,Body,Controller,Get,HttpCode,Inject,Module,Param,ParseUUIDPipe,Post,Query,Req } from '@nestjs/common';
 import { z } from 'zod';
-import { supplierInputSchema,purchaseInputSchema,budgetDecisionSchema,authorizePurchaseSchema,goodsReceiptInputSchema,purchaseQuerySchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingInspectionSchema,incomingReviewSchema } from '@yascai/shared';
+import { supplierInputSchema,purchaseInputSchema,budgetDecisionSchema,authorizePurchaseSchema,goodsReceiptInputSchema,purchaseQuerySchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingInspectionSchema,incomingReviewSchema,incomingPhysicalSchema } from '@yascai/shared';
 import { DatabaseModule } from '../database.service.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { MaterialsModule } from '../materials/materials.module.js';
@@ -34,6 +34,7 @@ class IncomingController {
  @Post('specifications/:id/reject') @HttpCode(200) @RequirePermissions('catalog.write') reject(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.reviewSpecification(id,'reject',parse(incomingSpecActionSchema,b),r.auth!.user);}
  @Get('lots') @RequirePermissions('incoming.read') lots(){return this.service.lots();}
  @Get('lots/:id') @RequirePermissions('incoming.read') lot(@Param('id',new ParseUUIDPipe()) id:string){return this.service.lot(id);}
+ @Post('lots/:id/physical-inspection') @HttpCode(200) @RequirePermissions('procurement.receive') physical(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.physical(id,parse(incomingPhysicalSchema,b),r.auth!.user);}
  @Post('lots/:id/measurements') @RequirePermissions('qc.review') record(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.record(id,parse(incomingInspectionSchema,b),r.auth!.user);}
  @Post('lots/:id/review') @HttpCode(200) @RequirePermissions('qc.review') review(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.review(id,parse(incomingReviewSchema,b),r.auth!.user);}
 }

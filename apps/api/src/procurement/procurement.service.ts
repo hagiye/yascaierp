@@ -21,7 +21,7 @@ export class ProcurementService {
  }
  private async committed(tx:OrderTx,lineId:string){
   const lines=await tx.purchaseRequestLine.findMany({where:{materialRequestLineId:lineId,request:{workflowManaged:true,status:{notIn:['REJECTED','CANCELLED']}}},include:{goodsReceiptLine_purchaseLine:{include:{rawMaterialLot_receiptLine:true}}}});let total=zero();
-  for(const line of lines){let released=zero();for(const r of line.goodsReceiptLine_purchaseLine)for(const lot of r.rawMaterialLot_receiptLine)if(await incomingPassed(tx,lot.id))released=released.plus(lot.receivedQuantity.toFixed());total=total.plus(D.max(0,new D(line.quantity.toFixed()).minus(released)));}return total;
+  for(const line of lines){let released=zero();for(const r of line.goodsReceiptLine_purchaseLine)for(const lot of r.rawMaterialLot_receiptLine)if(await incomingPassed(tx,lot.id))released=released.plus((lot.acceptedQuantity??lot.receivedQuantity).toFixed());total=total.plus(D.max(0,new D(line.quantity.toFixed()).minus(released)));}return total;
  }
  async options(){return this.db.client.$transaction(async tx=>{
   const overview=await this.materials.overview(tx);const needs=[];
@@ -75,7 +75,7 @@ export class ProcurementService {
    const received=line.goodsReceiptLine_purchaseLine.reduce((n,r)=>n.plus(r.quantity.toFixed()),zero());if(received.plus(input.quantity).gt(line.quantity.toFixed()))throw new ConflictException('Receipt exceeds remaining purchased quantity');
    const spec=await approvedIncoming(tx,input.incomingSpecificationId,line.materialId);
    const receipt=await tx.goodsReceipt.create({data:{reference:'GR-'+input.idempotencyKey,idempotencyKey:input.idempotencyKey,receivedAt:new Date(input.receivedAt),receivedById:actor.id,goodsReceiptLine_receipt:{create:{purchaseLineId:line.id,lineNumber:1,unitId:line.unitId,quantity:input.quantity}}},include:{goodsReceiptLine_receipt:true}});
-   const lot=await tx.rawMaterialLot.create({data:{reference:input.lotReference,receiptLineId:receipt.goodsReceiptLine_receipt[0]!.id,materialId:line.materialId,unitId:line.unitId,receivedQuantity:input.quantity,onHandQuantity:input.quantity,status:'QUARANTINED',incomingSpecificationId:spec.id}});
+   const lot=await tx.rawMaterialLot.create({data:{reference:input.lotReference,receiptLineId:receipt.goodsReceiptLine_receipt[0]!.id,materialId:line.materialId,unitId:line.unitId,receivedQuantity:input.quantity,onHandQuantity:input.quantity,status:'QUARANTINED',incomingSpecificationId:spec.id,incomingWorkflowVersion:1,acceptedQuantity:'0',rejectedQuantity:'0',inspectionTasks:{create:[{kind:'PHYSICAL',location:input.inspectionLocation},{kind:'LABORATORY'}]}}});
    for(const c of spec.qCCheckDefinition_specification)await tx.frozenQCCheck.create({data:{scope:'INCOMING',rawLotId:lot.id,sourceCheckId:c.id,specificationVersion:spec.version,code:c.code,methodReference:c.methodReference,kind:c.kind,mandatory:c.mandatory,lowerLimit:c.lowerLimit,upperLimit:c.upperLimit,expectedValue:c.expectedValue,sampleRule:c.sampleRule,requiredRole:c.requiredRole,unitId:c.unitId}});
    await tx.rawStockMovement.create({data:{reference:'RCV-'+input.idempotencyKey,idempotencyKey:input.idempotencyKey,kind:'RECEIPT',lotId:lot.id,actorId:actor.id,quantityDelta:input.quantity,reason:input.reason}});
    const complete=p.purchaseRequestLine_request.every(l=>l.goodsReceiptLine_purchaseLine.reduce((n,r)=>n.plus(r.quantity.toFixed()),zero()).plus(l.id===line.id?input.quantity:'0').eq(l.quantity.toFixed()));

@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation,useQuery,useQueryClient } from '@tanstack/react-query';
-import type { Session } from '@yascai/shared';
+import type { ReportQuery,Session } from '@yascai/shared';
+import { getReportCatalog,getReportRecipients,getReportSchedules,getScheduleRuns,previewReport,runReport,runSavedReport,saveReportSchedule,reportExportUrl } from './reports-api';
+import { getAttendanceEmployees,getAttendanceShifts,getAttendanceRecords,getMonthlyAttendance } from './attendance-api';
 import { getPlanningRun,getPlanningRuns,createPlanningRun,getProductionPlans,getProductionPlan,createProductionPlan,approveProductionPlan } from './planning-api';
-import { CalendarDays, Download, FileChartColumn, Clock3, Users, CalendarCheck, PackageSearch } from 'lucide-react';
+import { CalendarDays, Download, FileChartColumn, CalendarCheck, PackageSearch } from 'lucide-react';
 
 const demo = 'DEMO/UNAPPROVED';
 
@@ -15,15 +18,20 @@ function PageHeading({eyebrow,title,description,action}:{eyebrow:string;title:st
 
 export function PlanningPage({session}:{session:Session}) {
  const [openedAt]=useState(()=>Date.now());
- const [tab,setTab]=useState<'MRP'|'Calendar'|'Capacity'>('MRP');
- const [selected,setSelected]=useState('');
+ const [params,setParams]=useSearchParams();
+ const tab=(['MRP','Calendar','Capacity'].includes(params.get('tab')??'')?params.get('tab'):params.has('planId')?'Calendar':'MRP') as 'MRP'|'Calendar'|'Capacity';
+ const select=(key:string,value:string)=>setParams(prior=>{const next=new URLSearchParams(prior);next.set(key,value);return next;});
+ const setTab=(value:string)=>select('tab',value);
+ const selected=params.get('runId')??'';
+ const setSelected=(value:string)=>select('runId',value);
  const client=useQueryClient();
  const runs=useQuery({queryKey:['planning-runs'],queryFn:getPlanningRuns});
  const activeId=selected||runs.data?.[0]?.id;
  const run=useQuery({queryKey:['planning-run',activeId],queryFn:()=>getPlanningRun(activeId!),enabled:!!activeId});
  const create=useMutation({mutationFn:(form:HTMLFormElement)=>{const f=new FormData(form);const from=String(f.get('from'));const to=String(f.get('to'));const bucket=String(f.get('bucket')) as 'WEEK'|'MONTH';return createPlanningRun({idempotencyKey:crypto.randomUUID(),reason:String(f.get('reason')),from,to,bucket,demandPlanId:null},session.csrfToken);},onSuccess:async value=>{await client.invalidateQueries({queryKey:['planning-runs']});setSelected(value.id);}});
  const plans=useQuery({queryKey:['production-plans'],queryFn:getProductionPlans});
- const [planId,setPlanId]=useState('');
+ const planId=params.get('planId')??'';
+ const setPlanId=(value:string)=>select('planId',value);
  const activePlanId=planId||plans.data?.[0]?.id;
  const plan=useQuery({queryKey:['production-plan',activePlanId],queryFn:()=>getProductionPlan(activePlanId!),enabled:!!activePlanId});
  const makePlan=useMutation({mutationFn:(form:HTMLFormElement)=>{const f=new FormData(form);return createProductionPlan({idempotencyKey:crypto.randomUUID(),reason:String(f.get('reason')),from:String(f.get('from')),to:String(f.get('to')),demandPlanId:null},session.csrfToken);},onSuccess:async value=>{await client.invalidateQueries({queryKey:['production-plans']});setPlanId(value.id);}});
@@ -100,34 +108,61 @@ export function PlanningPage({session}:{session:Session}) {
 </>;
 }
 
-export function ReportsPage() {
- const [tab,setTab]=useState('Catalog');
- const reports=['Customer fulfillment','Demand forecast accuracy','Material shortages','Procurement commitments','Finance cash projection','Production plan vs actual','QC pass/fail and holds','Shipment timeliness','Notification escalation','Audit activity'];
- return <>
-  <PageHeading eyebrow="Reporting & intelligence" title="Reports" description="Department filters, reusable schedules and server-ready export views." action="Save report schedule"/>
-  <div className="demo-banner">Report rows are DEMO/UNAPPROVED examples. PDF/XLSX exports require the Prompt 18 report service.</div>
-  <div className="enterprise-tabs" role="tablist" aria-label="Reporting views">
-   {['Catalog','Filter builder','Scheduled runs'].map(v=><button key={v} role="tab" aria-selected={tab===v} className={tab===v?'active':''} onClick={()=>setTab(v)}>{v}</button>)}
-  </div>
-  {tab==='Catalog' && <><section className="filter-bar" aria-label="Report filters"><label>Date from<input type="date" defaultValue="2026-11-01"/></label><label>Date to<input type="date" defaultValue="2026-11-28"/></label><label>Department<select defaultValue="Management"><option>Management</option><option>Marketing</option><option>Production</option><option>Procurement</option><option>Finance</option><option>QC / QA</option><option>Dispatch</option></select></label><label>Time grouping<select defaultValue="Monthly"><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Quarterly</option></select></label><button className="primary">Apply filters</button></section>
-  <div className="report-layout"><section className="panel report-catalog"><div className="panel-heading"><div><p className="eyebrow">Available reports</p><h2>Report catalog</h2></div><FileChartColumn size={20}/></div>{reports.map((r,i)=><button className={i===0?'report-row active':'report-row'} key={r}><span><FileChartColumn size={17}/><b>{r}</b></span><small>›</small></button>)}</section>
-  <section className="panel"><div className="panel-heading"><div><p className="eyebrow">Customer fulfillment</p><h2>Preview</h2></div><div className="heading-actions"><button className="secondary"><Download size={15}/> PDF</button><button className="secondary"><Download size={15}/> XLSX</button></div></div><div className="table-scroll"><table><thead><tr><th>Customer</th><th>Order</th><th>Ordered kg</th><th>Shipped kg</th><th>Fulfillment</th></tr></thead><tbody><tr><td>Heineken Breweries</td><td>SO-DEMO-1028</td><td>2,400</td><td>1,800</td><td><span className="tag warn">75%</span></td></tr><tr><td>BGI Ethiopia</td><td>SO-DEMO-1031</td><td>1,850</td><td>1,850</td><td><span className="tag ok">100%</span></td></tr></tbody></table></div></section></div></>}
-  {tab==='Filter builder' && <section className="panel"><h2>Advanced report definition</h2><div className="form-grid"><label>Customer<select><option>All customers</option></select></label><label>Product<select><option>All six product categories</option></select></label><label>Raw material<input placeholder="Search raw material"/></label><label>Supplier<input placeholder="Search supplier"/></label><label>Status<select><option>All statuses</option></select></label><label>Assignee<input placeholder="Search assignee"/></label></div><div className="catalog-actions"><button className="primary">Preview report</button><button className="secondary">Clear filters</button></div></section>}
-  {tab==='Scheduled runs' && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">Authorized schedules</p><h2>Past and upcoming runs</h2></div><span className="tag subtle">Local pilot</span></div><div className="table-scroll"><table><thead><tr><th>Report</th><th>Frequency</th><th>Next run</th><th>Recipients</th><th>Status</th></tr></thead><tbody><tr><td>Weekly fulfillment</td><td>Weekly</td><td>Mon 09:00 EAT</td><td>Management</td><td><span className="tag ok">Scheduled</span></td></tr><tr><td>QC exception history</td><td>Monthly</td><td>01 Dec 2026</td><td>QA / Production</td><td><span className="tag warn">Review</span></td></tr></tbody></table></div></section>}
+export function ReportsPage({session}:{session:Session}) {
+const [tab,setTab]=useState('Catalog');
+const [kind,setKind]=useState<ReportQuery['kind']>('ORDERS');
+const [from,setFrom]=useState('2026-11-01');
+const [to,setTo]=useState('2026-11-30');
+const [groupBy,setGroupBy]=useState<ReportQuery['groupBy']>('MONTH');
+const [search,setSearch]=useState('');
+const [scheduleName,setScheduleName]=useState('');
+const [frequency,setFrequency]=useState<'DAILY'|'WEEKLY'|'MONTHLY'|'QUARTERLY'>('WEEKLY');
+const [recipientIds,setRecipientIds]=useState<string[]>([]);
+const [selectedScheduleId,setSelectedScheduleId]=useState('');
+const catalog=useQuery({queryKey:['report-catalog'],queryFn:getReportCatalog});
+const recipients=useQuery({queryKey:['report-recipients'],queryFn:getReportRecipients});
+const schedules=useQuery({queryKey:['report-schedules'],queryFn:getReportSchedules});
+const scheduleRuns=useQuery({queryKey:['report-schedule-runs',selectedScheduleId],queryFn:()=>getScheduleRuns(selectedScheduleId),enabled:Boolean(selectedScheduleId)});
+const query:ReportQuery={kind,from,to,timezone:'Africa/Nairobi',groupBy,search};
+const preview=useQuery({queryKey:['report-preview',query],queryFn:()=>previewReport(query),enabled:false});
+const run=useMutation({mutationFn:()=>runReport({idempotencyKey:crypto.randomUUID(),query},session.csrfToken)});
+const save=useMutation({mutationFn:(recipientIds:string[])=>saveReportSchedule({idempotencyKey:crypto.randomUUID(),expectedVersion:0,name:scheduleName||catalog.data?.find(r=>r.kind===kind)?.title||'Report schedule',query,recipientIds,enabled:true,frequency,time:'09:00',timezone:'Africa/Nairobi',weekday:1,dayOfMonth:1,window:'PREVIOUS_PERIOD'},session.csrfToken),onSuccess:()=>schedules.refetch()});
+const runSaved=useMutation({mutationFn:(id:string)=>runSavedReport(id,session.csrfToken)});
+const active=catalog.data?.find(r=>r.kind===kind);
+return <>
+ <PageHeading eyebrow="Reporting & intelligence" title="Reports" description="Server-filtered persisted reports, same-data PDF/XLSX exports and authorized local schedules." action="Saved schedules"/>
+ <div className="demo-banner">Report values are DEMO/UNAPPROVED until department owners validate the calculations. Export URLs require an authenticated report recipient.</div>
+ <div className="enterprise-tabs" role="tablist" aria-label="Reporting views">{['Catalog','Filter builder','Scheduled runs'].map(v=><button key={v} role="tab" aria-selected={tab===v} className={tab===v?'active':''} onClick={()=>setTab(v)}>{v}</button>)}</div>
+ {tab==='Catalog'&&<>
+  <section className="filter-bar" aria-label="Report filters"><label>Report<select value={kind} onChange={e=>setKind(e.target.value as ReportQuery['kind'])}>{catalog.data?.map(r=><option key={r.kind} value={r.kind}>{r.title}</option>)}</select></label><label>Date from<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Date to<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label><label>Time grouping<select value={groupBy} onChange={e=>setGroupBy(e.target.value as ReportQuery['groupBy'])}><option value="DAY">Daily</option><option value="WEEK">Weekly</option><option value="MONTH">Monthly</option><option value="QUARTER">Quarterly</option><option value="YEAR">Yearly</option></select></label><label>Search<input value={search} onChange={e=>setSearch(e.target.value)} maxLength={200}/></label><button className="primary" onClick={()=>void preview.refetch()}>Apply filters</button></section>
+  {preview.isError&&<p role="alert">{preview.error.message}</p>}
+  {preview.data&&<div className="report-layout"><section className="panel report-catalog"><div className="panel-heading"><div><p className="eyebrow">Available reports</p><h2>{active?.title}</h2></div><FileChartColumn size={20}/></div><p className="muted">{active?.description}</p><p><b>Date basis:</b> {preview.data.dateBasis}</p>{preview.data.warnings.map(w=><p className="warning" key={w}>{w}</p>)}</section><section className="panel"><div className="panel-heading"><div><p className="eyebrow">Server preview</p><h2>Preview</h2></div><div className="heading-actions"><button className="secondary" disabled={run.isPending} onClick={()=>run.mutate()}><Download size={15}/> Run & prepare exports</button></div></div>{preview.data.rows.length?<div className="table-scroll"><table><thead><tr>{preview.data.columns.map(c=><th key={c.key}>{c.label}</th>)}</tr></thead><tbody>{preview.data.rows.slice(0,100).map(row=><tr key={row.id}>{preview.data!.columns.map(c=><td key={c.key}>{row.cells[c.key]??'—'}</td>)}</tr>)}</tbody></table></div>:<p>No persisted rows match these filters.</p>}<h3>Totals</h3>{preview.data.totals.map(t=><p key={t.key+t.group}>{t.key} / {t.group}: {t.value??'Unknown'} ({t.known} known, {t.missing} missing)</p>)}</section></div>}
+  {run.data&&<section className="panel"><p role="status">Prepared report run {run.data.id}: {run.data.status}</p>{run.data.status==='SUCCEEDED'&&<div className="catalog-actions"><a className="secondary" href={reportExportUrl(run.data.id,'PDF')} download>Download PDF</a><a className="secondary" href={reportExportUrl(run.data.id,'XLSX')} download>Download XLSX</a></div>}</section>}
+ </>}
+ {tab==='Filter builder'&&<section className="panel"><h2>Advanced report definition</h2><label>Schedule name<input value={scheduleName} onChange={e=>setScheduleName(e.target.value)} maxLength={120}/></label><label>Frequency<select value={frequency} onChange={e=>setFrequency(e.target.value as typeof frequency)}><option>DAILY</option><option>WEEKLY</option><option>MONTHLY</option><option>QUARTERLY</option></select></label><label>Recipients<select multiple value={recipientIds.length?recipientIds:[session.user.id]} onChange={e=>setRecipientIds(Array.from(e.target.selectedOptions,o=>o.value))}>{recipients.data?.map(r=><option key={r.id} value={r.id}>{r.displayName}</option>)}</select></label><p className="muted">Schedules are created only for active users with report access. The owner is included.</p><button className="primary" disabled={!recipients.data||save.isPending} onClick={()=>save.mutate(Array.from(new Set([session.user.id,...recipientIds])))}>Save report schedule</button>{save.error&&<p role="alert">{save.error.message}</p>}</section>}
+ {tab==='Scheduled runs'&&<section className="panel"><div className="panel-heading"><div><p className="eyebrow">Authorized schedules</p><h2>Past and upcoming runs</h2></div><span className="tag subtle">Local pilot worker</span></div>{schedules.isPending?<p>Loading schedules…</p>:schedules.data?.length?<><div className="table-scroll"><table><thead><tr><th>Name</th><th>Frequency</th><th>Next run</th><th>Recipients</th><th>Status</th><th>Action</th></tr></thead><tbody>{schedules.data.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.frequency}</td><td>{s.nextRunAt?new Intl.DateTimeFormat('en-GB',{timeZone:s.timezone,dateStyle:'medium',timeStyle:'short'}).format(new Date(s.nextRunAt)): 'Disabled'}</td><td>{s.recipientIds.length}</td><td>{s.enabled?'Enabled':'Disabled'}</td><td><button className="secondary" disabled={runSaved.isPending} onClick={()=>{setSelectedScheduleId(s.id);runSaved.mutate(s.id);}}>Run now</button></td></tr>)}</tbody></table></div><label>Schedule history<select value={selectedScheduleId} onChange={e=>setSelectedScheduleId(e.target.value)}><option value="">Select schedule</option>{schedules.data.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{scheduleRuns.data&&<div className="table-scroll"><table><thead><tr><th>Run</th><th>Status</th><th>Scheduled</th><th>Completed</th><th>Attempts</th><th>Error</th></tr></thead><tbody>{scheduleRuns.data.map(r=><tr key={r.id}><td>{r.id}</td><td>{r.status}</td><td>{r.scheduledFor??'Manual'}</td><td>{r.completedAt??'—'}</td><td>{r.attempts}</td><td>{r.error??'—'}</td></tr>)}</tbody></table></div>}</>:<p>No report schedules saved.</p>}{runSaved.data&&<p role="status">Run {runSaved.data.id}: {runSaved.data.status}</p>}</section>}
 </>;
 }
 
 export function AttendancePage() {
  const [tab,setTab]=useState('Daily');
+ const [date,setDate]=useState('2026-11-30');
+ const [month,setMonth]=useState('2026-11');
+ const [department,setDepartment]=useState('');
+ const [search,setSearch]=useState('');
+ const employees=useQuery({queryKey:['attendance-employees',search,department],queryFn:()=>getAttendanceEmployees(search,department)});
+ const shifts=useQuery({queryKey:['attendance-shifts'],queryFn:getAttendanceShifts});
+ const records=useQuery({queryKey:['attendance-records',date],queryFn:()=>getAttendanceRecords(date)});
+ const monthly=useQuery({queryKey:['attendance-monthly',month,department],queryFn:()=>getMonthlyAttendance(month,department)});
  return <>
-  <PageHeading eyebrow="People & payroll readiness" title="Attendance" description="Daily presence, leave, overtime and reviewed monthly summaries." action="Import attendance"/>
-  <div className="demo-banner">Employee and attendance records are DEMO/UNAPPROVED examples. No payroll integration or biometric template is claimed.</div>
-  <div className="enterprise-tabs" role="tablist" aria-label="Attendance views">
-   {['Daily','Employees','Shifts','Exceptions','Leave','Overtime','Imports','Monthly summary'].map(v=><button key={v} role="tab" aria-selected={tab===v} className={tab===v?'active':''} onClick={()=>setTab(v)}>{v}</button>)}
-  </div>
-  {tab==='Daily' && <><section className="attendance-actions"><div className="clock-card"><Clock3 size={22}/><div><strong>07:36 EAT</strong><small>Saturday, 28 November 2026</small></div></div><div className="catalog-actions"><button className="primary">Check in</button><button className="secondary">Record leave</button></div></section><section className="panel"><div className="panel-heading"><div><p className="eyebrow">Today</p><h2>Daily attendance</h2></div><span className="tag subtle">Reviewed shifts</span></div><div className="table-scroll"><table><thead><tr><th>Employee</th><th>Department</th><th>Shift</th><th>Check in</th><th>Check out</th><th>Status</th></tr></thead><tbody><tr><td>Demo Employee 01</td><td>Production</td><td>06:00–14:00</td><td>05:58</td><td>14:04</td><td><span className="tag ok">Present</span></td></tr><tr><td>Demo Employee 02</td><td>QC / QA</td><td>08:00–16:00</td><td>08:11</td><td>—</td><td><span className="tag warn">Late</span></td></tr></tbody></table></div></section></>}
-  {tab==='Monthly summary' && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">November 2026</p><h2>Monthly attendance summary</h2></div><button className="secondary"><Download size={15}/> Export</button></div><div className="table-scroll"><table><thead><tr><th>Employee</th><th>Present</th><th>Absent</th><th>Leave</th><th>Late</th><th>Overtime hours</th><th>Reviewed</th></tr></thead><tbody><tr><td>Demo Employee 01</td><td>22</td><td>0</td><td>1</td><td>0</td><td>4.0</td><td><span className="tag ok">Ready</span></td></tr><tr><td>Demo Employee 02</td><td>20</td><td>1</td><td>1</td><td>2</td><td>2.5</td><td><span className="tag warn">Pending review</span></td></tr></tbody></table></div></section>}
-  {!['Daily','Monthly summary'].includes(tab) && <section className="empty-workspace"><span>{tab==='Employees'?<Users/>:tab==='Imports'?<PackageSearch/>:tab==='Leave'?<CalendarCheck/>:<CalendarDays/>}</span><h2>{tab}</h2><p>The {tab.toLowerCase()} UI is ready for implementation against the authorized HR record model.</p><button className="primary">Open {tab.toLowerCase()}</button></section>}
-</>;
+  <PageHeading eyebrow="People & payroll readiness" title="Attendance" description="Reviewed attendance records, leave, overtime and corrections. No payroll integration or biometric template is claimed." action="HR module"/>
+  <div className="demo-banner">Attendance data is DEMO/UNAPPROVED until HR validates shifts, holidays, approval rules and employee mappings.</div>
+  <div className="enterprise-tabs" role="tablist" aria-label="Attendance views">{['Daily','Employees','Shifts','Exceptions','Leave','Overtime','Imports','Monthly summary'].map(v=><button key={v} role="tab" aria-selected={tab===v} className={tab===v?'active':''} onClick={()=>setTab(v)}>{v}</button>)}</div>
+  {tab==='Daily'&&<><section className="filter-bar"><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All departments</option>{['MARKETING','PRODUCTION','STORE','PROCUREMENT','FINANCE','QC','QA','DISPATCH','PLANNING','MANAGEMENT','HR'].map(v=><option key={v}>{v}</option>)}</select></label><label>Search<input value={search} onChange={e=>setSearch(e.target.value)} maxLength={200}/></label></section><section className="panel"><div className="panel-heading"><div><p className="eyebrow">{date}</p><h2>Daily attendance</h2></div><span className="tag subtle">Africa/Nairobi</span></div>{records.isPending?<p>Loading attendance…</p>:records.data?.length?<div className="table-scroll"><table><thead><tr><th>Employee</th><th>Check in</th><th>Check out</th><th>Status</th><th>Missing punch</th><th>Reviewed</th></tr></thead><tbody>{records.data.map(r=><tr key={r.id}><td>{r.employeeId}</td><td>{r.checkInAt?new Date(r.checkInAt).toLocaleString(): '—'}</td><td>{r.checkOutAt?new Date(r.checkOutAt).toLocaleString(): '—'}</td><td>{r.status}</td><td>{r.missingPunch?'Yes':'No'}</td><td>{r.reviewedAt?'Yes':'Pending'}</td></tr>)}</tbody></table></div>:<p>No persisted attendance records match this date.</p>}</section></>}
+  {tab==='Employees'&&<section className="panel"><div className="panel-heading"><div><p className="eyebrow">Employee registry</p><h2>Employees</h2></div><span className="tag subtle">HR managed</span></div>{employees.isPending?<p>Loading employees…</p>:employees.data?.length?<div className="table-scroll"><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Timezone</th><th>Status</th></tr></thead><tbody>{employees.data.map(e=><tr key={e.id}><td>{e.employeeCode}</td><td>{e.displayName}</td><td>{e.department}</td><td>{e.timezone}</td><td>{e.active?'Active':'Inactive'}</td></tr>)}</tbody></table></div>:<p>No employees match this filter.</p>}</section>}
+  {tab==='Shifts'&&<section className="panel"><div className="panel-heading"><div><p className="eyebrow">Work shifts</p><h2>Shifts</h2></div></div>{shifts.isPending?<p>Loading shifts…</p>:shifts.data?.length?<div className="table-scroll"><table><thead><tr><th>Name</th><th>Timezone</th><th>Start</th><th>End</th><th>Crosses midnight</th><th>Grace</th></tr></thead><tbody>{shifts.data.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.timezone}</td><td>{s.startTime}</td><td>{s.endTime}</td><td>{s.crossesMidnight?'Yes':'No'}</td><td>{s.lateGraceMinutes} min</td></tr>)}</tbody></table></div>:<p>No persisted shifts are configured.</p>}</section>}
+  {tab==='Monthly summary'&&<section className="panel"><div className="panel-heading"><div><p className="eyebrow">Monthly attendance</p><h2>{month}</h2></div><label>Month<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>{monthly.isPending?<p>Loading summary…</p>:monthly.data?.rows.length?<div className="table-scroll"><table><thead><tr><th>Employee</th><th>Present</th><th>Absent</th><th>Leave</th><th>Late</th><th>Missing punch</th><th>Approved overtime</th><th>Reviewed</th></tr></thead><tbody>{monthly.data.rows.map(r=><tr key={r.employeeId}><td>{r.employeeCode} — {r.employeeName}</td><td>{r.present}</td><td>{r.absent}</td><td>{r.leave}</td><td>{r.late}</td><td>{r.missingPunch}</td><td>{r.approvedOvertimeMinutes} min</td><td>{r.reviewed?'Ready':'Pending review'}</td></tr>)}</tbody></table></div>:<p>No monthly records match this filter.</p>}</section>}
+  {['Exceptions','Leave','Overtime','Imports'].includes(tab)&&<section className="empty-workspace"><span>{tab==='Imports'?<PackageSearch/>:tab==='Leave'?<CalendarCheck/>:<CalendarDays/>}</span><h2>{tab}</h2><p>Persisted {tab.toLowerCase()} records are available through the authenticated attendance API. Review actions require the configured HR, supervisor or payroll roles.</p></section>}
+ </>;
 }
 

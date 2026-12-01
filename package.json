@@ -10,6 +10,7 @@
     "test:auth-smoke": "node scripts/auth-smoke.mjs",
     "test:catalog-smoke": "node scripts/catalog-smoke.mjs",
     "test:db": "npm run db:generate && npm run test:db -w @yascai/api",
+    "pilot:verify": "node scripts/pilot-verify.mjs",
     "seed:dev": "npm run build -w @yascai/shared && npm run db:generate && npm run seed:dev -w @yascai/api",
     "seed:catalog": "npm run build -w @yascai/shared && npm run db:generate && npm run seed:catalog -w @yascai/api",
     "dev:prepare": "npm run build -w @yascai/shared && npm run db:generate && npm run build -w @yascai/api",

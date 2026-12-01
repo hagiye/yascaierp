@@ -1,0 +1,10 @@
+.git
+.tmp*
+node_modules
+apps/*/node_modules
+apps/*/dist
+packages/*/dist
+.env
+.env.*
+!.env.pilot.example
+apps/api/.dev-accounts.json

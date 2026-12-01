@@ -9,4 +9,5 @@ app.setGlobalPrefix('api');
 app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true,forbidUnknownValues:true}));
 app.enableCors({origin:config.getOrThrow<string>('WEB_ORIGIN'),credentials:true});
 app.enableShutdownHooks();
-await app.listen(config.getOrThrow<number>('PORT'), '127.0.0.1');
+const host=config.getOrThrow<string>('NODE_ENV')==='production'?'0.0.0.0':'127.0.0.1';
+await app.listen(config.getOrThrow<number>('PORT'), host);

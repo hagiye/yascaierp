@@ -21,7 +21,7 @@ export class ForecastingController {
  @Post('plans') @RequirePermissions('planning.demand') createPlan(@Body() b:unknown,@Req() req:AuthRequest){return this.service.createPlan(parse(demandPlanInputSchema,b),req.auth!.user);}
  @Get('planning/runs') @RequirePermissions('planning.read') planningRuns(){return this.service.planningRuns();}
  @Get('planning/runs/:id') @RequirePermissions('planning.read') planningRun(@Param('id',new ParseUUIDPipe()) id:string){return this.service.planningRun(id);}
- @Post('planning/runs') @RequirePermissions('planning.demand') createPlanningRun(@Body() b:unknown,@Req() req:AuthRequest){return this.service.createPlanningRun(parse(planningRunInputSchema,b),req.auth!.user);}
+ @Post('planning/runs') @RequirePermissions('planning.read','planning.demand') createPlanningRun(@Body() b:unknown,@Req() req:AuthRequest){return this.service.createPlanningRun(parse(planningRunInputSchema,b),req.auth!.user);}
  @Get('production-plans') @RequirePermissions('planning.read') productionPlans(){return this.service.productionPlans();}
  @Get('production-plans/:id') @RequirePermissions('planning.read') productionPlan(@Param('id',new ParseUUIDPipe()) id:string){return this.service.productionPlan(id);}
  @Post('production-plans') @RequirePermissions('planning.demand') createProductionPlan(@Body() b:unknown,@Req() req:AuthRequest){return this.service.createProductionPlan(parse(productionPlanInputSchema,b),req.auth!.user);}

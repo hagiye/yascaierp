@@ -1,3 +1,5 @@
+import { planningPeriods } from './planning-periods.js';
+import { incomingUsableOnHand } from '../materials/incoming-balance.js';
 import { BadRequestException,ConflictException,Inject,Injectable,NotFoundException } from '@nestjs/common';
 import { forecastPeriod,forecastListSchema,forecastOptionsSchema,demandPlanViewSchema,baselineViewSchema,planningRunViewSchema,planningRunListSchema,productionPlanViewSchema,productionPlanListSchema,type ForecastCreate,type ForecastRevisionInput,type ForecastReviewInput,type DemandPlanInput,type PlanningRunInput,type ProductionPlanInput,type ForecastBucket,type SessionUser } from '@yascai/shared';
 import { DatabaseService } from '../database.service.js';
@@ -24,19 +26,6 @@ export class ForecastingService {
  async plans(){return this.db.client.demandPlan.findMany({select:{id:true,createdAt:true,fromAt:true,toAt:true,bucket:true},orderBy:{createdAt:'desc'},take:50});}
  async plan(id:string){const p=await this.db.client.demandPlan.findUnique({where:{id},include:{lines:{include:{product:true,unit:true},orderBy:[{needAt:'asc'},{id:'asc'}]}}});if(!p)throw new NotFoundException('Demand plan not found');return demandPlanViewSchema.parse({id:p.id,bucket:p.bucket,createdAt:p.createdAt.toISOString(),cutoff:p.cutoff.toISOString(),fromAt:p.fromAt.toISOString(),toAt:p.toAt.toISOString(),lines:p.lines.map(l=>{const s=l.snapshot as {orderId?:string;reference:string;customer:string;forecastLineId?:string};return {id:l.id,product:named(l.product),unit:named(l.unit),source:l.source,orderId:s.orderId??null,orderItemId:l.orderItemId,revisionId:l.revisionId,forecastLineId:s.forecastLineId??null,reference:s.reference,customer:s.customer,needAt:l.needAt.toISOString(),quantity:l.quantity.toFixed()};})});}
 
- private planningPeriods(from:string,to:string,bucket:ForecastBucket){
-  const periods:{start:string;end:string}[]=[];let cursor=new Date(from+'T00:00:00+03:00').toISOString().slice(0,10);
-  const horizonEnd=new Date(to+'T00:00:00+03:00').toISOString();
-  while(Date.parse(periods.length?forecastPeriod(cursor,bucket).start:from+'T00:00:00+03:00')<Date.parse(horizonEnd)){
-   const p=forecastPeriod(cursor,bucket);
-   const start=Date.parse(p.start)<Date.parse(from+'T00:00:00+03:00')?new Date(from+'T00:00:00+03:00').toISOString():p.start;
-   const end=Date.parse(p.end)>Date.parse(horizonEnd)?horizonEnd:p.end;
-   if(Date.parse(start)<Date.parse(end))periods.push({start,end});
-   cursor=p.end.slice(0,10);
-   if(periods.length>730)throw new ConflictException('Planning horizon exceeds supported periods');
-  }
-  return periods;
- }
  private ceilMultiple(quantity:InstanceType<typeof D>,moq:InstanceType<typeof D>,multiple:InstanceType<typeof D>){
   let q=D.max(quantity,moq);
   if(multiple.gt(0)){const n=q.div(multiple).toDecimalPlaces(0,D.ROUND_CEIL);q=n.mul(multiple);}
@@ -58,7 +47,7 @@ export class ForecastingService {
     ?await tx.demandPlan.findUnique({where:{id:input.demandPlanId},include:{lines:{include:{product:true,unit:true},orderBy:[{needAt:'asc'},{id:'asc'}]}}})
     :await tx.demandPlan.findFirst({where:{fromAt:{lte:fromAt},toAt:{gte:toAt}},include:{lines:{include:{product:true,unit:true},orderBy:[{needAt:'asc'},{id:'asc'}]}},orderBy:{createdAt:'desc'}});
    if(!plan)throw new BadRequestException('Create a demand plan covering the MRP horizon first');
-   const periods=this.planningPeriods(input.from,input.to,input.bucket);
+   const periods=planningPeriods(input.from,input.to,input.bucket);
    const gross=new Map<string,InstanceType<typeof D>>();
    const trace=new Map<string,{lineIds:string[];bomIds:string[]}>();
    for(const line of plan.lines){
@@ -87,7 +76,7 @@ export class ForecastingService {
     const lots=await tx.rawMaterialLot.findMany({where:{materialId,unitId:material.unitId},include:{unit:true}});
     let opening= new D(0);
     let reservations=new D(0);
-    for(const lot of lots){if(await incomingPassed(tx,lot.id)){opening=opening.plus(lot.onHandQuantity.toFixed());reservations=reservations.plus(lot.reservedQuantity.toFixed());}}
+    for(const lot of lots){if(await incomingPassed(tx,lot.id)){opening=opening.plus(incomingUsableOnHand(lot));reservations=reservations.plus(lot.reservedQuantity.toFixed());}}
     const activeReservations=await tx.stockReservation.aggregate({where:{lot:{materialId},status:'ACTIVE'},_sum:{quantity:true}});
     reservations=new D(activeReservations._sum.quantity?.toFixed()??reservations.toFixed());
     let carry=D.max(0,opening.minus(reservations));

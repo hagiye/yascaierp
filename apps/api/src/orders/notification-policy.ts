@@ -3,6 +3,7 @@ export type Department='MARKETING'|'PRODUCTION'|'STORE'|'PROCUREMENT'|'FINANCE'|
 type Policy={roles:Role[];permissions:Permission[];department:Department;priority:'NORMAL'|'HIGH'|'CRITICAL';acknowledgeHours:number|null;escalateTo:Role[]};
 const group=<const T extends readonly string[]>(names:T,department:Department,roles:Role[],permissions:Permission[],priority:Policy['priority']='NORMAL',hours:number|null=null):Record<T[number],Policy>=>Object.fromEntries(names.map(name=>[name,{roles,permissions,department,priority,acknowledgeHours:hours,escalateTo:hours?['GENERAL_MANAGER']:[]}])) as Record<T[number],Policy>;
 export const notificationPolicies={
+ ...group(['ACCOUNTING_CHANGED'],'FINANCE',['FINANCE'],['accounting.read']),
  ...group(['ORDER_CONFIRMED'],'MARKETING',['FINANCE','STORE','PRODUCTION'],['orders.read'],'HIGH',24),
  ...group(['ORDER_ACCEPTED'],'PRODUCTION',['MARKETING','FINANCE','STORE'],['orders.read']),
  ...group(['ORDER_CLARIFICATION_REQUESTED'],'MARKETING',['MARKETING'],['orders.read'],'HIGH',24),
@@ -14,6 +15,8 @@ export const notificationPolicies={
  ...group(['BUDGET_APPROVED','BUDGET_REJECTED'],'FINANCE',['PROCUREMENT'],['procurement.read'],'HIGH',24),
  ...group(['PURCHASE_AUTHORIZED'],'PROCUREMENT',['STORE'],['procurement.read'],'HIGH',24),
  ...group(['GOODS_RECEIVED'],'PROCUREMENT',['QC_TECHNICIAN','PROCUREMENT'],['incoming.read'],'HIGH',24),
+ ...group(['INCOMING_PHYSICAL_PASSED'],'QC',['QC_TECHNICIAN'],['incoming.read'],'HIGH',8),
+ ...group(['INCOMING_PHYSICAL_FAILED'],'QC',['QA_MANAGER','PROCUREMENT'],['incoming.read'],'CRITICAL',4),
  ...group(['INCOMING_QC_RECORDED'],'QC',['QC_TECHNICIAN'],['incoming.read'],'HIGH',8),
  ...group(['INCOMING_QC_PASSED'],'QC',['STORE','PRODUCTION'],['incoming.read']),
  ...group(['INCOMING_QC_FAILED'],'QC',['QA_MANAGER','PROCUREMENT'],['incoming.read'],'CRITICAL',4),

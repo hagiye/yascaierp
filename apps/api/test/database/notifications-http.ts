@@ -33,9 +33,9 @@ export async function verifyNotificationsHttp(databaseUrl:string,prisma:PrismaCl
   const acknowledged=await prisma.notification.findUniqueOrThrow({where:{id:notice.id}});assert.ok(acknowledged.readAt);assert.ok(acknowledged.acknowledgedAt);assert.equal(await prisma.notificationActivity.count({where:{notificationId:notice.id,action:'ACKNOWLEDGED'}}),1);
   await assert.rejects(()=>prisma.notificationActivity.deleteMany({where:{notificationId:notice.id}}));
   await post(prod,'/notifications/preferences',{mutedDepartments:['QC']}).expect(201);
-  await prisma.$transaction(tx=>service.alert(tx,'QC_PASSED',id,'ProductionBatch','/manufacturing','DEMO/UNAPPROVED normal preference',randomUUID()));
+  await prisma.$transaction(tx=>service.alert(tx,'QC_PASSED',id,'ProductionBatch','/manufacturing/batches/'+id,'DEMO/UNAPPROVED normal preference',randomUUID()));
   assert.equal(await prisma.notification.count({where:{recipientId:prod.id,event:{eventType:'QC_PASSED',entityId:id}}}),0);
-  await prisma.$transaction(tx=>service.alert(tx,'QC_FAILED',id,'ProductionBatch','/manufacturing','DEMO/UNAPPROVED critical preference',randomUUID()));
+  await prisma.$transaction(tx=>service.alert(tx,'QC_FAILED',id,'ProductionBatch','/manufacturing/batches/'+id,'DEMO/UNAPPROVED critical preference',randomUUID()));
   assert.ok(await prisma.notification.count({where:{recipientId:prod.id,event:{eventType:'QC_FAILED',entityId:id}}}));
   await prisma.roleAssignment.update({where:{userId_role:{userId:qa.id,role:'QA_MANAGER'}},data:{revokedAt:new Date()}});
   assert.equal(notificationCenterSchema.parse((await get(qa).expect(200)).body).total,0);await post(qa,'/notifications/'+notice.id+'/read').expect(404);
@@ -49,6 +49,6 @@ export async function verifyNotificationsHttp(databaseUrl:string,prisma:PrismaCl
   assert.equal(await prisma.notification.count({where:{eventId:escalation.id,recipientId:gm.id}}),1);
   // Reading is not acknowledgement, and acknowledgement never clears the business QC gate.
   data=notificationCenterSchema.parse((await get(qa,'/notifications?status=ESCALATED').expect(200)).body);notice=data.items.find(n=>n.id===second.id)!;assert.ok(notice.escalatedAt);assert.equal(notice.acknowledgedAt,null);
-  const count=await prisma.outboxEvent.count({where:{entityId:id}});await prisma.$transaction(tx=>service.alert(tx,'QC_FAILED',id,'ProductionBatch','/manufacturing','DEMO/UNAPPROVED unique notification evidence',key));assert.equal(await prisma.outboxEvent.count({where:{entityId:id}}),count);
+  const count=await prisma.outboxEvent.count({where:{entityId:id}});await prisma.$transaction(tx=>service.alert(tx,'QC_FAILED',id,'ProductionBatch','/manufacturing/batches/'+id,'DEMO/UNAPPROVED unique notification evidence',key));assert.equal(await prisma.outboxEvent.count({where:{entityId:id}}),count);
  }finally{await app.close();}
 }

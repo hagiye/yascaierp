@@ -85,12 +85,12 @@ test('overdue escalation creates one linked durable event and append-only activi
 });
 test('all configured recipients have permission for their event and report-ready requires an owner',async()=>{
  for(const policy of Object.values(notificationPolicies))for(const role of policy.roles)assert.ok(policy.permissions.some(p=>permissionsForRoles([role]).includes(p)),role+' '+policy.department);
- const h=harness(['FINANCE']);await h.service.reportReady(h.tx,{reportRunId:randomUUID(),ownerId:h.user.id,link:'/reports/runs/demo',title:'DEMO/UNAPPROVED report'});assert.equal(h.notifications.length,1);assert.equal(h.events[0]!.eventType,'REPORT_READY');await assert.rejects(()=>h.service.reportReady(h.tx,{reportRunId:randomUUID(),ownerId:h.user.id,link:'https://example.invalid',title:'DEMO/UNAPPROVED'}));
+ const h=harness(['FINANCE']),runId=randomUUID();await h.service.reportReady(h.tx,{reportRunId:runId,ownerId:h.user.id,link:'/reports/runs/'+runId,title:'DEMO/UNAPPROVED report'});assert.equal(h.notifications.length,1);assert.equal(h.events[0]!.eventType,'REPORT_READY');await assert.rejects(()=>h.service.reportReady(h.tx,{reportRunId:randomUUID(),ownerId:h.user.id,link:'https://example.invalid',title:'DEMO/UNAPPROVED'}));
 });
 test('alert scans link persisted planning, outstanding import, capacity and delivery evidence and deduplicate repeats',async()=>{
  const h=harness(['PRODUCTION']),tx=h.tx as unknown as Record<string,unknown>;
  const recommendation=randomUUID(),projection=randomUUID(),purchase=randomUUID(),plan=randomUUID(),order=randomUUID();
- tx.planningRun={findFirst:async()=>({recommendations:[{id:recommendation,latestOrderAt:new Date(0)}],projections:[{id:projection}]})};
+ tx.planningRun={findFirst:async()=>({id:randomUUID(),recommendations:[{id:recommendation,latestOrderAt:new Date(0)}],projections:[{id:projection}]})};
  tx.purchaseRequest={findMany:async()=>[{id:purchase,purchaseRequestLine_request:[{material:{imported:true},needAt:new Date(0),quantity:new Prisma.Decimal('10.123456'),goodsReceiptLine_purchaseLine:[{quantity:new Prisma.Decimal('10.123455')}]}]}]};
  tx.productionPlan={findMany:async()=>[{id:plan,exceptions:[{code:'CAPACITY_CONFLICT'}]}]};
  tx.salesOrder={findMany:async()=>[{id:order}]};
@@ -99,6 +99,16 @@ test('alert scans link persisted planning, outstanding import, capacity and deli
 });
 test('legacy bell response preserves its strict contract when the center adds metadata',async()=>{
  const h=harness(['PRODUCTION']);const now=new Date().toISOString(),id=randomUUID();
- h.service.center=async()=>({items:[{id,title:'DEMO/UNAPPROVED',message:'QC hold',link:'/qc',createdAt:now,readAt:null,priority:'CRITICAL',department:'QC',eventType:'QC_FAILED',acknowledgedAt:null,acknowledgementDueAt:now,escalatedAt:null,activity:[]}],unreadCount:1,total:1,hasMore:false});
- assert.deepEqual(await h.service.list(h.user),{items:[{id,title:'DEMO/UNAPPROVED',message:'QC hold',link:'/qc',createdAt:now,readAt:null}],unreadCount:1,hasMore:false});
+ h.service.center=async()=>({items:[{id,title:'DEMO/UNAPPROVED',message:'QC hold',link:'/planning?runId='+id,createdAt:now,readAt:null,priority:'CRITICAL',department:'QC',eventType:'QC_FAILED',acknowledgedAt:null,acknowledgementDueAt:now,escalatedAt:null,activity:[]}],unreadCount:1,total:1,hasMore:false});
+ assert.deepEqual(await h.service.list(h.user),{items:[{id,title:'DEMO/UNAPPROVED',message:'QC hold',link:'/planning?runId='+id,createdAt:now,readAt:null}],unreadCount:1,hasMore:false});
+});
+test('planning recipients without broad planning access get a private source link and a sanitized snapshot',async()=>{
+ const h=harness(['STORE']),id=randomUUID(),runId=randomUUID();
+ await h.service.alert(h.tx,'PROJECTED_SHORTAGE',id,'PlanningProjection','/planning?runId='+runId,'DEMO/UNAPPROVED projected shortage',id);
+ assert.equal(h.notifications[0]!.link,'/notifications?sourceId='+id);
+ const tx=h.tx as unknown as Record<string,unknown>;
+ tx.notification={...(tx.notification as object),findFirst:async({where}:{where:unknown})=>{assert.ok(JSON.stringify(where).includes(h.user.id));return {event:{entityType:'PlanningProjection',entityId:id}};}};
+ tx.planningProjection={findUniqueOrThrow:async()=>({id,runId,material:{name:'DEMO/UNAPPROVED starch',estimatedUnitCost:'CONFIDENTIAL'},unit:{code:'KG'},periodStart:new Date(0),periodEnd:new Date(86400000),shortage:new Prisma.Decimal('0.000001'),safetyStock:new Prisma.Decimal('10')})};
+ const source=await h.service.source(randomUUID(),h.user);assert.ok(source.fields.some(f=>f.value==='0.000001 KG'));assert.ok(!JSON.stringify(source).includes('CONFIDENTIAL'));
+ tx.notification={findFirst:async()=>null};await assert.rejects(()=>h.service.source(randomUUID(),h.user),/Notification not found/);
 });

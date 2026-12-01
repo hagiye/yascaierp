@@ -9,7 +9,7 @@ config({quiet:true});
 if(process.env.NODE_ENV!=='development')throw new Error('Development seeding requires NODE_ENV=development');
 const url=new URL(process.env.DATABASE_URL??'');
 if(!['localhost','127.0.0.1','[::1]'].includes(url.hostname))throw new Error('Development seeding requires a local database');
-const prisma=new PrismaClient({adapter:new PrismaPg({connectionString:url.toString()})});
+const prisma=new PrismaClient({adapter:new PrismaPg({options:'-c timezone=UTC',connectionString:url.toString()})});
 try {
  const accounts=[];
  for(const role of roleSchema.options){

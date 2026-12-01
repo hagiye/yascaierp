@@ -1,3 +1,4 @@
+import { AccountingModule } from './accounting/accounting.module.js';
 import { Controller, Get, Inject, Module, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { healthSchema, readinessSchema } from '@yascai/shared';
@@ -16,6 +17,8 @@ import { WarehouseModule } from './warehouse/warehouse.module.js';
 import { ShippingModule } from './shipping/shipping.module.js';
 import { ForecastingModule } from './forecasting/forecasting.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
+import { ReportsModule } from './reports/reports.module.js';
+import { AttendanceModule } from './attendance/attendance.controller.js';
 @Controller()
 export class HealthController {
  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
@@ -25,5 +28,5 @@ export class HealthController {
   catch { throw new ServiceUnavailableException({status:'unavailable',database:'down'}); }
  }
 }
-@Module({imports:[ConfigModule.forRoot({isGlobal:true,validate:validateEnvironment}),DatabaseModule,AuthModule,CatalogModule,OrdersModule,MaterialsModule,ProcurementModule,ManufacturingModule,QualityModule,ReleaseModule,WarehouseModule,ShippingModule,ForecastingModule,DashboardModule],controllers:[HealthController]})
+@Module({imports:[AccountingModule,ConfigModule.forRoot({isGlobal:true,validate:validateEnvironment}),DatabaseModule,AuthModule,CatalogModule,OrdersModule,MaterialsModule,ProcurementModule,ManufacturingModule,QualityModule,ReleaseModule,WarehouseModule,ShippingModule,ForecastingModule,DashboardModule,ReportsModule,AttendanceModule],controllers:[HealthController]})
 export class AppModule {}

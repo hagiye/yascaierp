@@ -12,3 +12,7 @@ apps/api/src/generated/
 test-results/
 playwright-report/
 .dev-accounts.json
+.tmp-qms-pgdata/
+
+.npm-cache/
+.tmp-accounting-pgdata/

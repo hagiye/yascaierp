@@ -1,5 +1,7 @@
 # YASCAI SmartERP
 
+Master prompt adaptation: the user authorized extending this React/NestJS MVP because no Odoo repository is available. The first extension adds separate incoming physical/laboratory tasks and quantity-based stock release. See [incoming QC extension](docs/incoming-qc-extension.md) for workflow, migration compatibility and scope; live Odoo integration remains unverified.
+
 Proposed MVP for YASCAI & Family PLC. Prompts 01-06 provide the local foundation, authentication, six-product specification catalog, confirmed orders and Store material demand/reservation/issue workflow. Later business modules remain labeled placeholders.
 
 ## Local setup
@@ -49,6 +51,19 @@ Prisma CLI/client/PostgreSQL adapter are pinned together to **7.10.1**, the newe
 
 See [Prompt 01 verification](docs/prompt-01-verification.md), [Prompt 02 verification](docs/prompt-02-verification.md), [Prompt 03 verification](docs/prompt-03-verification.md) and [Prompt 04 verification](docs/prompt-04-verification.md) for actual commands, outcomes and limitations.
 
+## Pilot handover
+
+The Prompt 21 package is documented as a **non-production isolated pilot**:
+
+- [Pilot deployment](docs/deployment.md)
+- [Pilot user guide](docs/user-guide.md)
+- [Pilot administrator guide](docs/admin-guide.md)
+- [Known limitations](docs/known-limitations.md)
+- [Required YASCAI approvals](docs/qa-approvals-required.md)
+- [Prompt 21 verification](docs/prompt-21-verification.md)
+
+Use `npm run pilot:verify` for the static package check. Docker Compose remains a pilot example; do not deploy to company systems without YASCAI approval.
+
 ## Scope and review
 
 Follow [implementation.md](implementation.md) sequentially and [AGENTS.md](AGENTS.md). Stop after each requested milestone. Preserve business-owner checkpoints after prompts 04, 07, 09, 12, 14, 16, 18 and 21. Real manufacturing requires approved specifications, independent mandatory QC and authorized QA release. No demo recipes or production data are included.
@@ -74,3 +89,7 @@ Prompt 12: **Shipping** confirms actual receipt allocations, partial/full fulfil
 Prompt 13: **Forecasting** records immutable reviewed customer estimates, confirmed-order consumption, explainable historical baselines and versioned consolidated demand snapshots. See [forecasting rules](docs/forecasting.md). Forecasts provide no purchasing or production authority.
 
 Prompt 17: **Notification center** now reads persisted recipient-scoped events with server filters, acknowledgement history, normal-priority preferences and overdue escalation. The bell links to this center. Apply the notification migration before starting the API. See [notification policies and worker behavior](docs/notifications.md) and [verification and blockers](docs/prompt-17-verification.md). Report readiness has a producer hook for Prompt 18; no email/SMS or report scheduler is claimed.
+
+## Standalone accounting
+
+The user clarified that Odoo is a feature benchmark only, with no integration. Accounting provides local invoices/bills, AR/AP settlement, bank matching, double-entry ledger, trial balance and period locks. See [accounting setup and scope](docs/accounting.md) and [verification](docs/accounting-verification.md). Apply the new migration before opening `/accounting`.

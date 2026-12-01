@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { procurementOptionsSchema,purchaseListSchema,purchaseDetailSchema,purchaseInputSchema,supplierInputSchema,budgetDecisionSchema,authorizePurchaseSchema,goodsReceiptInputSchema,incomingOptionsSchema,incomingSpecViewSchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingLotViewSchema,incomingInspectionSchema,incomingReviewSchema } from '@yascai/shared';
+import { procurementOptionsSchema,purchaseListSchema,purchaseDetailSchema,purchaseInputSchema,supplierInputSchema,budgetDecisionSchema,authorizePurchaseSchema,goodsReceiptInputSchema,incomingOptionsSchema,incomingSpecViewSchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingLotViewSchema,incomingInspectionSchema,incomingReviewSchema,incomingPhysicalSchema } from '@yascai/shared';
 import { request } from './api';
 const get=async(path:string)=>(await request('/api'+path)).json();
 const post=async(path:string,body:unknown,csrf:string)=>(await request('/api'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)})).json();
@@ -20,3 +20,5 @@ export async function getIncomingLots(){return z.array(z.object({id:z.uuid(),ref
 export async function getIncomingLot(id:string){return incomingLotViewSchema.parse(await get('/incoming/lots/'+id));}
 export async function recordIncoming(id:string,input:unknown,csrf:string){return incomingLotViewSchema.parse(await post('/incoming/lots/'+id+'/measurements',incomingInspectionSchema.parse(input),csrf));}
 export async function reviewIncoming(id:string,input:unknown,csrf:string){return incomingLotViewSchema.parse(await post('/incoming/lots/'+id+'/review',incomingReviewSchema.parse(input),csrf));}
+
+export async function recordIncomingPhysical(id:string,input:unknown,csrf:string){return incomingLotViewSchema.parse(await post('/incoming/lots/'+id+'/physical-inspection',incomingPhysicalSchema.parse(input),csrf));}

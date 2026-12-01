@@ -1,3 +1,4 @@
+import { verifyAccountingHttp } from './accounting-http.js';
 import { test } from 'node:test';
 import { readdirSync } from 'node:fs';
 import { verifyAuthHttp } from './auth-http.js';
@@ -12,6 +13,8 @@ import { verifyWarehouseHttp } from './warehouse-http.js';
 import { verifyShippingHttp } from './shipping-http.js';
 import { verifyForecastingHttp } from './forecasting-http.js';
 import { verifyNotificationsHttp } from './notifications-http.js';
+import { verifyReportsHttp } from './reports-http.js';
+import { verifyAttendanceHttp } from './attendance-http.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -37,6 +40,7 @@ test('empty database migration and relational integrity (DEMO/UNAPPROVED fixture
   await admin.connect();
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
+  await admin.query(`ALTER DATABASE "${name}" SET timezone TO 'Africa/Nairobi'`);
     created = true;
     db = new pg.Client({ connectionString: testUrl.toString() });
     await db.connect();
@@ -57,7 +61,15 @@ test('empty database migration and relational integrity (DEMO/UNAPPROVED fixture
       cli(['migrate', 'status']);
       cli(['migrate', 'diff', '--from-config-datasource', '--to-schema', 'prisma/schema.prisma', '--exit-code']);
     });
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: testUrl.toString() }) });
+    prisma = new PrismaClient({ adapter: new PrismaPg({ options:'-c timezone=UTC',connectionString: testUrl.toString() }) });
+    await t.test('Prisma sessions preserve UTC instants independently of database timezone',async()=>{
+      const zone=await prisma!.$queryRaw<{TimeZone:string}[]>`SHOW TIME ZONE`;
+      assert.equal(zone[0]!.TimeZone,'UTC');
+      const instant=new Date('2028-02-29T21:00:00.123Z');
+      const u=await prisma!.user.create({data:{email:randomUUID()+'@utc-demo.invalid',displayName:'DEMO/UNAPPROVED UTC fixture',active:false,developmentOnly:true,createdAt:instant}});
+      const exact=await prisma!.$queryRaw<{exact:boolean}[]>`SELECT "createdAt"=TIMESTAMPTZ '2028-02-29 21:00:00.123+00' AS exact FROM "User" WHERE id=${u.id}::uuid`;
+      assert.equal(exact[0]!.exact,true);assert.equal(u.createdAt.toISOString(),instant.toISOString());
+    });
     await t.test('authentication and role guards use real persisted sessions', async () => { await verifyAuthHttp(testUrl.toString(),prisma!); });
     await t.test('six product definitions, approvals and version isolation', async () => { await verifyCatalogHttp(testUrl.toString(),prisma!); });
     await t.test('confirmed orders, state gates, atomic events and notification retry', async () => { await verifyOrdersHttp(testUrl.toString(),prisma!); });
@@ -70,6 +82,9 @@ test('empty database migration and relational integrity (DEMO/UNAPPROVED fixture
     await t.test('received released stock shipping, fulfillment, concurrent allocations and physical return control', async () => { await verifyShippingHttp(testUrl.toString(),prisma!); });
     await t.test('reviewed forecasts, transactional consumption, immutable revisions and consolidated demand', async () => { await verifyForecastingHttp(testUrl.toString(),prisma!); });
     await t.test('notification recipient isolation, preferences, idempotent acknowledgement and concurrent escalation',async()=>{await verifyNotificationsHttp(testUrl.toString(),prisma!);});
+    await t.test('report role filters, snapshot exports, schedules and report recipient isolation',async()=>{await verifyReportsHttp(testUrl.toString(),prisma!);});
+    await t.test('attendance reconciliation, immutable corrections, approval authority and monthly reviewed summaries',async()=>{await verifyAttendanceHttp(testUrl.toString(),prisma!);});
+    await t.test('standalone accounting posting, settlement, reconciliation, reversal, concurrency and close gates',async()=>{await verifyAccountingHttp(testUrl.toString(),prisma!);});
     const sql = db;
     let seq = 0;
     const reference = () => 'DEMO/UNAPPROVED-' + (++seq);

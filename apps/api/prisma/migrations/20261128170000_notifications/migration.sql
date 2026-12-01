@@ -18,9 +18,8 @@ $$;
 CREATE TRIGGER notification_activity_immutable BEFORE UPDATE OR DELETE ON "NotificationActivity"
  FOR EACH ROW EXECUTE FUNCTION protect_notification_activity();
 
--- Enrich existing delivered records without changing their recipients or acknowledgement state.
-UPDATE "Notification" n SET "department"=p.department,"priority"=p.priority::"NotificationPriority",
- "acknowledgementDueAt"=CASE WHEN p.hours IS NULL THEN NULL ELSE n."createdAt"+p.hours*interval '1 hour' END
+-- Enrich existing records without retroactive acknowledgement deadlines or recipient changes.
+UPDATE "Notification" n SET "department"=p.department,"priority"=p.priority::"NotificationPriority"
 FROM "OutboxEvent" e, (VALUES
 ('ORDER_CONFIRMED','MARKETING','HIGH',24),
 ('ORDER_ACCEPTED','PRODUCTION','NORMAL',NULL),

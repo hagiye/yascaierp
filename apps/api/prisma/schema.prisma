@@ -20,6 +20,10 @@ enum Role {
   DISPATCH
   GENERAL_MANAGER
   ADMIN
+  HR
+  SUPERVISOR
+  EMPLOYEE
+  PAYROLL_REVIEWER
 }
 
 enum ProductCategory {
@@ -158,7 +162,50 @@ enum NotificationPriority {
   CRITICAL
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EARLY_LEAVE
+  LEAVE
+  MISSING_PUNCH
+  HOLIDAY
+  CORRECTION_PENDING
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OvertimeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model User {
+  employeeProfile Employee? @relation("EmployeeUser")
+  reviewedAttendance AttendanceRecord[] @relation("AttendanceReviewedBy")
+  attendanceCorrectionRequests AttendanceCorrection[] @relation("AttendanceCorrectionRequestedBy")
+  attendanceCorrectionDecisions AttendanceCorrection[] @relation("AttendanceCorrectionDecidedBy")
+  leaveRequests LeaveRequest[] @relation("LeaveRequestedBy")
+  leaveDecisions LeaveRequest[] @relation("LeaveDecidedBy")
+  overtimeRequests OvertimeRequest[] @relation("OvertimeRequestedBy")
+  overtimeDecisions OvertimeRequest[] @relation("OvertimeDecidedBy")
+  attendanceImports AttendanceImport[]
+  incomingTasks IncomingInspectionTask[]
+  reportDefinitions ReportDefinition[]
+  reportRuns ReportRun[]
+  reportSubscriptions ReportRecipient[]
+  reportRunGrants ReportRunRecipient[]
   notificationPreference NotificationPreference?
   notificationActivities NotificationActivity[]
   planningRuns PlanningRun[]
@@ -278,6 +325,7 @@ model UnitConversion {
 }
 
 model Customer {
+  accountingDocuments AccountingDocument[]
   forecasts CustomerForecast[]
   id                         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                  DateTime            @default(now()) @db.Timestamptz(6)
@@ -363,6 +411,7 @@ model RawMaterial {
 }
 
 model Supplier {
+  accountingDocuments AccountingDocument[]
   id                       String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                DateTime          @default(now()) @db.Timestamptz(6)
   code                     String            @unique
@@ -373,6 +422,7 @@ model Supplier {
 }
 
 model SalesOrder {
+  accountingDocuments AccountingDocument[]
   fulfillmentEvents OrderFulfillmentEvent[]
   confirmedAt           DateTime?         @db.Timestamptz(6)
   transitions           OrderTransition[]
@@ -629,6 +679,7 @@ model MaterialRequestLine {
 }
 
 model PurchaseRequest {
+  accountingDocuments AccountingDocument[]
   workflowManaged Boolean @default(false)
   version Int @default(0)
   id                          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -730,6 +781,10 @@ model GoodsReceiptLine {
 }
 
 model RawMaterialLot {
+  incomingWorkflowVersion Int @default(0)
+  acceptedQuantity Decimal? @db.Decimal(20, 6)
+  rejectedQuantity Decimal? @db.Decimal(20, 6)
+  inspectionTasks IncomingInspectionTask[]
   incomingSpecificationId String? @db.Uuid
   incomingSpecification QCSpecification? @relation("RawMaterialLot_incomingSpecification", fields: [incomingSpecificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -755,6 +810,25 @@ model RawMaterialLot {
   @@index([receiptLineId])
   @@index([materialId])
   @@index([unitId])
+}
+
+model IncomingInspectionTask {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  lotId String @db.Uuid
+  lot RawMaterialLot @relation(fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind String
+  outcome String @default("PENDING")
+  evidence Json?
+  reason String?
+  location String?
+  completedAt DateTime? @db.Timestamptz(6)
+  completedById String? @db.Uuid
+  completedBy User? @relation(fields: [completedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([lotId, kind])
+  @@index([outcome, kind])
+  @@index([completedById])
 }
 
 model StockReservation {
@@ -1710,4 +1784,305 @@ model WorkCenter {
  plannedBatches PlannedBatch[]
 
  @@index([unitId])
+}
+
+model ReportDefinition {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ ownerId String @db.Uuid
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ idempotencyKey String @unique
+ name String
+ version Int @default(0)
+ query Json
+ enabled Boolean
+ frequency String
+ time String
+ timezone String
+ weekday Int
+ dayOfMonth Int
+ window String
+ nextRunAt DateTime? @db.Timestamptz(6)
+ recipients ReportRecipient[]
+ runs ReportRun[]
+ @@index([enabled,nextRunAt])
+ @@index([ownerId])
+}
+model ReportRecipient {
+ definitionId String @db.Uuid
+ definition ReportDefinition @relation(fields:[definitionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ userId String @db.Uuid
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@id([definitionId,userId])
+}
+model ReportRun {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ ownerId String @db.Uuid
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ definitionId String? @db.Uuid
+ definition ReportDefinition? @relation(fields:[definitionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ definitionVersion Int?
+ idempotencyKey String @unique
+ requestHash String
+ query Json
+ status String @default("QUEUED")
+ scheduledFor DateTime? @db.Timestamptz(6)
+ completedAt DateTime? @db.Timestamptz(6)
+ availableAt DateTime @default(now()) @db.Timestamptz(6)
+ lockedAt DateTime? @db.Timestamptz(6)
+ leaseToken String? @db.Uuid
+ attempts Int @default(0)
+ error String?
+ snapshot Json?
+ snapshotHash String?
+ recipients ReportRunRecipient[]
+ artifacts ReportArtifact[]
+ @@index([status,availableAt])
+ @@index([ownerId,createdAt])
+ @@unique([definitionId,scheduledFor])
+}
+model ReportRunRecipient {
+ runId String @db.Uuid
+ run ReportRun @relation(fields:[runId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ userId String @db.Uuid
+ user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@id([runId,userId])
+}
+model ReportArtifact {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ runId String @db.Uuid
+ run ReportRun @relation(fields:[runId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ format String
+ content Bytes
+ sha256 String
+ byteLength Int
+ @@unique([runId,format])
+}
+
+model Employee {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ employeeCode String @unique
+ displayName String
+ department String
+ timezone String
+ active Boolean @default(true)
+ userId String? @unique @db.Uuid
+ user User? @relation("EmployeeUser",fields:[userId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+ records AttendanceRecord[]
+ leaves LeaveRequest[]
+ overtime OvertimeRequest[]
+ corrections AttendanceCorrection[]
+ @@index([department,active])
+}
+
+model WorkShift {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ name String @unique
+ timezone String
+ startTime String
+ endTime String
+ crossesMidnight Boolean
+ lateGraceMinutes Int
+ active Boolean @default(true)
+ records AttendanceRecord[]
+}
+
+model AttendanceRecord {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ employeeId String @db.Uuid
+ employee Employee @relation(fields:[employeeId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ shiftId String? @db.Uuid
+ shift WorkShift? @relation(fields:[shiftId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ date String
+ checkInAt DateTime? @db.Timestamptz(6)
+ checkOutAt DateTime? @db.Timestamptz(6)
+ status AttendanceStatus
+ missingPunch Boolean @default(false)
+ latenessMinutes Int @default(0)
+ source String
+ sourceReference String
+ reviewedAt DateTime? @db.Timestamptz(6)
+ reviewedById String? @db.Uuid
+ reviewedBy User? @relation("AttendanceReviewedBy",fields:[reviewedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ corrections AttendanceCorrection[]
+ @@unique([employeeId,date,sourceReference])
+ @@index([date,status])
+ @@index([employeeId,date])
+}
+
+model AttendanceCorrection {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ recordId String @db.Uuid
+ record AttendanceRecord @relation(fields:[recordId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ employeeId String @db.Uuid
+ employee Employee @relation(fields:[employeeId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ requestedById String @db.Uuid
+ requestedBy User @relation("AttendanceCorrectionRequestedBy",fields:[requestedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ priorCheckInAt DateTime? @db.Timestamptz(6)
+ priorCheckOutAt DateTime? @db.Timestamptz(6)
+ requestedCheckInAt DateTime? @db.Timestamptz(6)
+ requestedCheckOutAt DateTime? @db.Timestamptz(6)
+ reason String
+ status CorrectionStatus @default(PENDING)
+ decidedById String? @db.Uuid
+ decidedBy User? @relation("AttendanceCorrectionDecidedBy",fields:[decidedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decidedAt DateTime? @db.Timestamptz(6)
+ decisionReason String?
+ @@index([employeeId,status])
+}
+
+model LeaveRequest {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ employeeId String @db.Uuid
+ employee Employee @relation(fields:[employeeId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ fromDate String
+ toDate String
+ reason String
+ status LeaveStatus @default(PENDING)
+ requestedById String @db.Uuid
+ requestedBy User @relation("LeaveRequestedBy",fields:[requestedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decidedById String? @db.Uuid
+ decidedBy User? @relation("LeaveDecidedBy",fields:[decidedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decidedAt DateTime? @db.Timestamptz(6)
+ decisionReason String?
+ @@index([employeeId,status,fromDate])
+}
+
+model OvertimeRequest {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ employeeId String @db.Uuid
+ employee Employee @relation(fields:[employeeId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ date String
+ minutes Int
+ reason String
+ status OvertimeStatus @default(PENDING)
+ requestedById String @db.Uuid
+ requestedBy User @relation("OvertimeRequestedBy",fields:[requestedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decidedById String? @db.Uuid
+ decidedBy User? @relation("OvertimeDecidedBy",fields:[decidedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decidedAt DateTime? @db.Timestamptz(6)
+ decisionReason String?
+ @@index([employeeId,status,date])
+}
+
+model PublicHoliday {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ date String
+ timezone String
+ name String
+ @@unique([date,timezone])
+}
+
+model AttendanceImport {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ filename String
+ sourceFormat String
+ status String
+ mapping Json
+ preview Json
+ deduplicatedCount Int @default(0)
+ rejectedCount Int @default(0)
+ @@index([actorId,createdAt])
+}
+
+// Standalone, single-entity accounting. No external ledger connection.
+model AccountingSettings {
+  id String @id @default("primary")
+  currency String @db.Char(3)
+  precision Int
+  companyName String
+  lockedThrough String?
+}
+model LedgerAccount {
+  code String @id
+  name String
+  kind String
+  lines LedgerLine[]
+}
+model AccountingDocument {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference String @unique
+  kind String
+  status String @default("DRAFT")
+  customerId String? @db.Uuid
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplierId String? @db.Uuid
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  orderId String? @db.Uuid
+  order SalesOrder? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  purchaseId String? @db.Uuid
+  purchase PurchaseRequest? @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  externalReference String?
+  date String
+  dueDate String
+  currency String @db.Char(3)
+  total Decimal @db.Decimal(24,6)
+  lines Json
+  payments AccountingPayment[]
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@unique([supplierId, externalReference])
+}
+model LedgerEntry {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference String @unique
+  date String
+  sourceType String
+  sourceId String
+  reversalOf String? @unique @db.Uuid
+  original LedgerEntry? @relation("AccountingReversal", fields: [reversalOf], references: [id], onDelete: Restrict)
+  reversal LedgerEntry? @relation("AccountingReversal")
+  reason String
+  actorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  lines LedgerLine[]
+  @@unique([sourceType, sourceId])
+}
+model LedgerLine {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entryId String @db.Uuid
+  entry LedgerEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  accountCode String
+  account LedgerAccount @relation(fields: [accountCode], references: [code], onDelete: Restrict)
+  debit Decimal @db.Decimal(24,6)
+  credit Decimal @db.Decimal(24,6)
+  @@index([accountCode])
+}
+model AccountingPayment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference String @unique
+  documentId String @db.Uuid
+  document AccountingDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  date String
+  amount Decimal @db.Decimal(24,6)
+  bankAccount String
+  statement AccountingBankLine?
+}
+model AccountingBankLine {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference String @unique
+  bankAccount String
+  date String
+  amount Decimal @db.Decimal(24,6)
+  description String
+  paymentId String? @unique @db.Uuid
+  payment AccountingPayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+}
+model AccountingCommand {
+  key String @id
+  hash String
+  result Json
 }

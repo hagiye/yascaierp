@@ -1,20 +1,24 @@
 import { z } from 'zod';
 
-export const roleSchema = z.enum(['MARKETING','PRODUCTION','STORE','PROCUREMENT','FINANCE','QC_TECHNICIAN','QA_MANAGER','DISPATCH','GENERAL_MANAGER','ADMIN']);
+export const roleSchema = z.enum(['MARKETING','PRODUCTION','STORE','PROCUREMENT','FINANCE','QC_TECHNICIAN','QA_MANAGER','DISPATCH','GENERAL_MANAGER','ADMIN','HR','SUPERVISOR','EMPLOYEE','PAYROLL_REVIEWER']);
 export type Role = z.infer<typeof roleSchema>;
-export const permissionSchema = z.enum(['forecasting.write','planning.demand','shipping.request-return','shipping.receive-return','pre-delivery.request','pre-delivery.receive','incoming.read','procurement.receive','materials.request','materials.allocate','materials.reserve','materials.issue','orders.accept','catalog.read','catalog.write','catalog.approve-production','catalog.approve-qa','dashboard.read','orders.read','orders.create','orders.respond','forecasting.read','planning.read','materials.read','procurement.read','procurement.request','finance.read','finance.approve','manufacturing.read','manufacturing.execute','qc.read','qc.review','qa.read','qa.release','pre-delivery.read','shipping.read','shipping.confirm','reports.read','attendance.read']);
+export const permissionSchema = z.enum(['accounting.read','accounting.write','accounting.close','reports.audit','forecasting.write','planning.demand','shipping.request-return','shipping.receive-return','pre-delivery.request','pre-delivery.receive','incoming.read','procurement.receive','materials.request','materials.allocate','materials.reserve','materials.issue','orders.accept','catalog.read','catalog.write','catalog.approve-production','catalog.approve-qa','dashboard.read','orders.read','orders.create','orders.respond','forecasting.read','planning.read','materials.read','procurement.read','procurement.request','finance.read','finance.approve','manufacturing.read','manufacturing.execute','qc.read','qc.review','qa.read','qa.release','pre-delivery.read','shipping.read','shipping.confirm','reports.read','attendance.read','attendance.write','attendance.approve','attendance.import','attendance.payroll']);
 export type Permission = z.infer<typeof permissionSchema>;
 const policy: Record<Role, readonly Permission[]> = {
  MARKETING:['forecasting.write','planning.demand','shipping.read','pre-delivery.read','catalog.read','dashboard.read','orders.read','orders.create','orders.respond','forecasting.read','reports.read'],
  PRODUCTION:['planning.demand','pre-delivery.read','pre-delivery.request','incoming.read','materials.request','materials.allocate','catalog.read','catalog.write','catalog.approve-production','orders.accept','dashboard.read','orders.read','forecasting.read','planning.read','materials.read','manufacturing.read','manufacturing.execute','qc.read','qa.read','reports.read'],
  STORE:['shipping.read','shipping.receive-return','pre-delivery.receive','incoming.read','procurement.receive','materials.reserve','materials.issue','catalog.read','dashboard.read','orders.read','materials.read','procurement.read','manufacturing.read','qa.read','pre-delivery.read','reports.read'],
  PROCUREMENT:['incoming.read','catalog.read','dashboard.read','materials.read','procurement.read','procurement.request','reports.read'],
- FINANCE:['shipping.read','catalog.read','dashboard.read','orders.read','procurement.read','finance.read','finance.approve','reports.read'],
+ FINANCE:['accounting.read','accounting.write','accounting.close','shipping.read','catalog.read','dashboard.read','orders.read','procurement.read','finance.read','finance.approve','reports.read'],
  QC_TECHNICIAN:['incoming.read','catalog.read','dashboard.read','materials.read','manufacturing.read','qc.read','qc.review','reports.read'],
  QA_MANAGER:['incoming.read','catalog.read','catalog.write','catalog.approve-qa','dashboard.read','manufacturing.read','qc.read','qa.read','qa.release','reports.read'],
  DISPATCH:['shipping.request-return','catalog.read','dashboard.read','orders.read','pre-delivery.read','shipping.read','shipping.confirm','reports.read'],
- GENERAL_MANAGER:['incoming.read','catalog.read','dashboard.read','orders.read','forecasting.read','planning.read','materials.read','procurement.read','finance.read','manufacturing.read','qc.read','qa.read','pre-delivery.read','shipping.read','reports.read','attendance.read'],
- ADMIN:['incoming.read','catalog.read','catalog.write','dashboard.read','orders.read','forecasting.read','planning.read','materials.read','procurement.read','finance.read','manufacturing.read','qc.read','qa.read','pre-delivery.read','shipping.read','reports.read','attendance.read'],
+ GENERAL_MANAGER:['accounting.read','reports.audit','incoming.read','catalog.read','dashboard.read','orders.read','forecasting.read','planning.read','materials.read','procurement.read','finance.read','manufacturing.read','qc.read','qa.read','pre-delivery.read','shipping.read','reports.read','attendance.read'],
+ ADMIN:['accounting.read','reports.audit','incoming.read','catalog.read','catalog.write','dashboard.read','orders.read','forecasting.read','planning.read','materials.read','procurement.read','finance.read','manufacturing.read','qc.read','qa.read','pre-delivery.read','shipping.read','reports.read','attendance.read'],
+ HR:['attendance.read','attendance.write','attendance.approve','attendance.import','attendance.payroll','reports.read'],
+ SUPERVISOR:['attendance.read','attendance.write','attendance.approve','reports.read'],
+ EMPLOYEE:['attendance.read'],
+ PAYROLL_REVIEWER:['attendance.read','attendance.payroll','reports.read'],
 };
 export function permissionsForRoles(roles: readonly Role[]): Permission[] {
  return [...new Set(roles.flatMap(role => policy[role]))].sort();
@@ -27,6 +31,7 @@ export const navigationModules: {name:string;path:string;phase:string;permission
  {name:'Planning',path:'/planning',phase:'14-15',permission:'planning.read'},
  {name:'Materials',path:'/materials',phase:'06',permission:'materials.read'},
  {name:'Procurement',path:'/procurement',phase:'07',permission:'procurement.read'},
+ {name:'Accounting',path:'/accounting',phase:'Accounting',permission:'accounting.read'},
  {name:'Finance Approvals',path:'/finance',phase:'07',permission:'finance.read'},
  {name:'Manufacturing',path:'/manufacturing',phase:'08',permission:'manufacturing.read'},
  {name:'Incoming QC',path:'/incoming-qc',phase:'07',permission:'incoming.read'},

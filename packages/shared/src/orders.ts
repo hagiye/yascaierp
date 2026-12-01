@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { quantitySchema,productSchema } from './catalog.js';
+import { notificationLinkSchema } from './notifications.js';
 const id=z.uuid();const text=z.string().trim().min(1).max(4000);
 const key={idempotencyKey:id};
 export const orderStatusSchema=z.enum(['DRAFT','CONFIRMED','CLARIFICATION_REQUIRED','ACCEPTED','IN_PRODUCTION','PARTIALLY_SHIPPED','SHIPPED','CANCELLED']);
@@ -18,7 +19,7 @@ const orderSummaryFields={id,reference:z.string(),status:orderStatusSchema,versi
 export const orderSummarySchema=z.object(orderSummaryFields).strict();
 export const orderListSchema=z.object({items:z.array(orderSummarySchema),total:z.number().int(),page:z.number().int(),pageSize:z.number().int()}).strict();
 export const orderDetailSchema=z.object({...orderSummaryFields,requirements:z.string(),contract:contractSchema,createdBy:z.object({id,displayName:z.string()}).strict(),items:z.array(z.object({id,lineNumber:z.number().int(),quantity:quantitySchema,product:z.object({id,code:z.string(),name:z.string()}).strict(),unit:z.object({id,code:z.string(),name:z.string()}).strict()}).strict()),timeline:z.array(z.object({id,createdAt:z.iso.datetime(),action:orderActionSchema,fromStatus:orderStatusSchema.nullable(),toStatus:orderStatusSchema,version:z.number().int(),reason:z.string(),actor:z.object({id,displayName:z.string()}).strict()}).strict())}).strict();
-export const orderNotificationSchema=z.object({id,title:z.string(),message:z.string(),link:z.union([z.literal('/forecasting'),z.string().regex(/^\/(orders|materials\/requests|procurement\/requests|incoming-qc\/lots|incoming-qc\/specifications|manufacturing\/batches|qc\/final\/batches|qa-release\/batches|pre-delivery\/transfers|pre-delivery\/lots|shipping\/shipments)\/[a-f0-9-]{36}$/)]),createdAt:z.iso.datetime(),readAt:z.iso.datetime().nullable()}).strict();
+export const orderNotificationSchema=z.object({id,title:z.string(),message:z.string(),link:notificationLinkSchema,createdAt:z.iso.datetime(),readAt:z.iso.datetime().nullable()}).strict();
 export const orderNotificationsSchema=z.object({items:z.array(orderNotificationSchema),unreadCount:z.number().int(),hasMore:z.boolean()}).strict();
 export type NewOrder=z.infer<typeof newOrderSchema>;
 export type OrderDecision=z.infer<typeof orderDecisionSchema>;

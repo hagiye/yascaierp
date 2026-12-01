@@ -7,7 +7,7 @@ Notifications are persisted with the business transition in the same PostgreSQL 
 - An event is retained in the transactional outbox. Active authorized recipients receive one notification per event even when they hold multiple matching roles. Production excludes development accounts.
 - A missing role recipient keeps the event pending. A delivery exception during a business transition rolls back that transition; retrying its request key is safe. A worker delivery failure records FAILED and retains the event for retry. Attempts, next attempt and errors are persisted.
 - The worker runs at API startup and every 30 seconds. PostgreSQL row locks with SKIP LOCKED prevent duplicate workers from delivering or escalating the same event concurrently. Unique recipient/event keys protect replay.
-- List, read and acknowledge queries always require the authenticated recipient ID, a current assigned recipient role, and a relevant current module permission. ADMIN does not receive other people's notifications. Existing legacy bell routes remain supported.
+- List, read and acknowledge queries always require the authenticated recipient ID, a current assigned recipient role, and a relevant current module permission. ADMIN does not receive other people's notifications. Existing legacy bell routes remain supported, including validated planning and private source links.
 - Read and acknowledged are distinct states. Acknowledgement also marks read, records append-only actor/timestamp history and is idempotent under concurrent requests. It never approves a purchase, resolves a nonconformity, passes QC or releases a batch.
 - High/critical alerts and approval requests cannot be muted. Preferences suppress future NORMAL notices for selected departments, with audit history. Existing notices are retained.
 
@@ -21,12 +21,14 @@ An unacknowledged deadline creates one durable escalation per original notificat
 - The API worker checks the latest persisted MRP snapshot for projected shortages and purchase recommendations due within seven days. Snapshot alerts retain their source identity and do not authorize procurement spending.
 - Imported purchase requests with an authorized purchase reference, past-due material lines and outstanding received quantity generate import-delay alerts.
 - Saved production-plan capacity exceptions generate capacity alerts. Open orders due within three days or overdue generate delivery-risk alerts.
-- Repeated detection deduplicates by source event/type. The pilot scans at most 100 late purchases, 100 recent plans and 100 due orders per tick; larger installations need a paginated queue. Events remain as historical evidence after their condition changes; following the source link shows current state. Scans use saved snapshots, not a fresh MRP calculation.
+- Repeated detection deduplicates by source event/type. The pilot scans at most 100 late purchases, 100 recent plans and 100 due orders per tick; larger installations need a paginated queue. Events remain as historical evidence after their condition changes; source links open the frozen planning snapshot or the current business record, as appropriate. Scans use saved snapshots, not a fresh MRP calculation.
 - REPORT_READY is an internal, owner-addressed producer hook. Prompt 18 must call it after an authorized report run is persisted. No report scheduler, email, SMS or live transport is claimed here.
 
 ## API and UI
 
 `GET /api/notifications` accepts search, status (ALL/UNREAD/UNACKNOWLEDGED/ESCALATED), priority, department and page. Server-side pages contain 20 records. `POST /api/notifications/:id/read` and `/acknowledge` require CSRF. `GET/POST /api/notifications/preferences` accesses only the signed-in user's preferences.
+
+Planning links include the exact run or production-plan ID. Recipients without broad planning access get a private source link in the center instead. `GET /api/notifications/:id/source` rechecks recipient/role permissions and returns only the linked material, quantities, dates, safety requirement and snapshot ID; it excludes prices and budgets. Source filters cannot select another user's notifications.
 
 The Notification center replaces the former example records with TanStack Query polling, filters, source links, deadline/history views, read/acknowledge controls, preferences, pagination and empty/error/loading states. The existing header bell uses the same persisted recipient-scoped data and links to the center.
 
@@ -90,6 +92,6 @@ Every timed policy escalates to GENERAL_MANAGER. Untimed NORMAL events do not re
 
 ## Running and verifying
 
-After PostgreSQL is available, apply the additive migration with `npm run db:migrate`. The migration enriches existing notification metadata without changing recipients or acknowledgement state and creates preferences and immutable activity history. Run `npm run test:db` to apply every migration to a new random local test database and execute the HTTP, concurrency, retry and integrity suites. No company database is contacted.
+After PostgreSQL is available, apply the additive migration with `npm run db:migrate`. The migration enriches existing notification metadata without changing recipients or acknowledgement state and creates preferences and immutable activity history. Historical notices receive department/priority metadata but no retroactive acknowledgement deadline. Run `npm run test:db` to apply every migration to a new random local test database and execute the HTTP, concurrency, retry and integrity suites. No company database is contacted.
 
 See `prompt-17-verification.md` for actual verification results and outstanding checks. Prompt 18 remains a separate request.

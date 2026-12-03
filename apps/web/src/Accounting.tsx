@@ -1,3 +1,4 @@
+import { Costing } from './Costing';
 import { useRef,useState } from 'react';
 import { useMutation,useQuery,useQueryClient } from '@tanstack/react-query';
 import { accountingCommandSchema,accountKindSchema,type AccountingCommand,type Session } from '@yascai/shared';
@@ -30,7 +31,8 @@ export function Accounting({session}:{session:Session}){
  const account=(name:string,label:string,kinds?:string[],required=true)=><label>{label}<select name={name} required={required}><option value="">Select account</option>{data.accounts.filter(a=>!kinds||kinds.includes(a.kind)).map(a=><option key={a.code} value={a.code}>{a.code} ? {a.name} ({a.kind})</option>)}</select></label>;
  const operations:(readonly [AccountingCommand['action'],string])[]=[['document','Create invoice / bill'],['post','Post document'],['cancel','Cancel draft document'],['payment','Register payment'],['statement','Add bank transaction'],['reconcile','Match bank transaction'],['journal','Post journal'],['reverse','Reverse entry'],['account','Add account'],...(!data.settings?[['setup','Company setup'] as const]:[]),...(close?[['close','Close period'] as const]:[])];
  return <><div className="page-heading"><div><h1>Accounting</h1><p>{data.settings?`${data.settings.companyName} / ${data.settings.currency} / locked through ${data.settings.lockedThrough??'no date'}`:'Configure company, currency and accounts to begin.'}</p></div></div>
- <div role="tablist" aria-label="Accounting views">{['Documents','Payments','Bank reconciliation','Ledger','Trial balance','Manage'].map(t=><button role="tab" aria-selected={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+ <div role="tablist" aria-label="Accounting views">{['Documents','Payments','Bank reconciliation','Ledger','Trial balance','Costing','Manage'].map(t=><button role="tab" aria-selected={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+ {tab==='Costing'&&<Costing session={session}/>} 
  {tab==='Documents'&&<section className="panel"><h2>Invoices and supplier bills</h2><div className="table-wrap"><table><thead><tr>{['Reference','Type','Party','Due','Total','Outstanding','Status'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.documents.map(d=><tr key={d.id}><td><details><summary>{d.reference}</summary>{d.lines.map((l,i)=><p key={i}>{l.description}: {l.amount} + tax {l.taxAmount}</p>)}<span>{d.date} / {d.status}</span></details></td><td>{d.kind}</td><td>{d.party}</td><td>{d.dueDate}</td><td>{d.total} {d.currency}</td><td>{d.outstanding}</td><td>{d.settlement}</td></tr>)}</tbody></table></div>{!data.documents.length&&<p>No invoices or bills.</p>}</section>}
  {tab==='Payments'&&<section className="panel"><h2>Payments</h2><table><thead><tr><th>Reference</th><th>Date</th><th>Amount</th><th>Bank account</th><th>Status</th></tr></thead><tbody>{data.payments.map(p=><tr key={p.id}><td>{p.reference}</td><td>{p.date}</td><td>{p.amount}</td><td>{p.bankAccount}</td><td>{p.reconciled?'Reconciled':'In payment'}</td></tr>)}</tbody></table></section>}
  {tab==='Bank reconciliation'&&<section className="panel"><h2>Bank transactions</h2><p>Match signed statement amounts to registered payments. Positive amounts are receipts; negative amounts are payments.</p><table><thead><tr><th>Reference</th><th>Date</th><th>Bank</th><th>Amount</th><th>Description</th><th>Status</th></tr></thead><tbody>{data.statements.map(b=><tr key={b.id}><td>{b.reference}</td><td>{b.date}</td><td>{b.bankAccount}</td><td>{b.amount}</td><td>{b.description}</td><td>{b.paymentId?'Matched':'Unmatched'}</td></tr>)}</tbody></table></section>}
@@ -55,3 +57,4 @@ export function Accounting({session}:{session:Session}){
  {(error||mutate.isError)&&<p role="alert">{error||mutate.error?.message}</p>}{mutate.isSuccess&&<p role="status">Accounting action saved.</p>}<button className="primary" disabled={mutate.isPending}>{mutate.isPending?'Saving?':'Save accounting action'}</button></form></>}</section>}
  </>;
 }
+

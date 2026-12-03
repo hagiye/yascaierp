@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { costingCommandSchema } from './costing.js';
 const text=z.string().trim().min(1).max(200);
 const date=z.iso.date();
 export const accountKindSchema=z.enum(['RECEIVABLE','PAYABLE','BANK','CLEARING','REVENUE','EXPENSE','TAX','ASSET','LIABILITY','EQUITY']);
@@ -7,6 +8,7 @@ const positive=moneySchema.refine(v=>/[1-9]/.test(v),'Amount must be positive');
 const line=z.object({description:text,accountCode:text,amount:positive,taxAccountCode:text.optional(),taxAmount:moneySchema.default('0')}).strict();
 const reason=z.string().trim().min(3).max(1000);
 export const accountingCommandSchema=z.discriminatedUnion('action',[
+ z.object({action:z.literal('cost'),cost:costingCommandSchema}).strict(),
  z.object({action:z.literal('setup'),companyName:text,currency:z.string().regex(/^[A-Z]{3}$/),precision:z.number().int().min(0).max(6)}).strict(),
  z.object({action:z.literal('account'),code:text,name:text,kind:accountKindSchema}).strict(),
  z.object({action:z.literal('document'),reference:text,kind:z.enum(['INVOICE','BILL']),customerId:z.uuid().optional(),supplierId:z.uuid().optional(),orderId:z.uuid().optional(),purchaseId:z.uuid().optional(),externalReference:text.optional(),date,dueDate:date,lines:z.array(line).min(1).max(100),reason}).strict().refine(v=>v.dueDate>=v.date,'Due date precedes document date'),
@@ -33,3 +35,4 @@ export const accountingSnapshotSchema=z.object({
  trialBalance:z.array(z.object({code:z.string(),name:z.string(),kind:z.string(),debit:decimal,credit:decimal,balance:decimal})),
 });
 export type AccountingSnapshot=z.infer<typeof accountingSnapshotSchema>;
+

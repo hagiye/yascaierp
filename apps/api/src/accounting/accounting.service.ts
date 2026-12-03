@@ -9,6 +9,7 @@ const json=(v:unknown)=>JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 @Injectable()
 export class AccountingService {
  constructor(@Inject(DatabaseService) private readonly db:DatabaseService){}
+ async costing(){return this.db.client.$transaction(async tx=>{const [records,lots,batches,lines,issues]=await Promise.all([tx.costRecord.findMany({orderBy:{createdAt:'asc'}}),tx.rawMaterialLot.findMany({select:{id:true,reference:true,receivedQuantity:true,onHandQuantity:true}}),tx.productionBatch.findMany({include:{unit:true}}),tx.ledgerLine.findMany({where:{debit:{gt:0}},include:{entry:true}}),tx.rawStockMovement.findMany({where:{kind:'ISSUE'},select:{id:true,reference:true,batchId:true,lotId:true,quantityDelta:true}})]);return json({records,lots,issues,batches:batches.map(b=>({id:b.id,reference:b.reference,unit:b.unit.code,status:b.status})),sources:lines.filter(l=>l.entry.sourceType!=='COST').map(l=>({id:l.id,reference:l.entry.reference,account:l.accountCode,amount:l.debit})),summaries:batches.map(b=>{const rows=records.filter(r=>r.batchId===b.id);const input=rows.filter(r=>['ISSUE','LABOR','OVERHEAD'].includes(r.category)).reduce((s,r)=>s.plus(r.amount),D(0));const scrap=rows.filter(r=>r.category==='SCRAP').reduce((s,r)=>s.plus(r.amount),D(0));const output=rows.find(r=>r.category==='OUTPUT');return {batchId:b.id,reference:b.reference,unit:b.unit.code,input:input.toString(),scrap:scrap.toString(),wip:input.minus(scrap).minus(output?.amount??0).toString(),output:output?.amount.toString()??null,costPerUnit:output?.quantity?.gt(0)?output.amount.div(output.quantity).toFixed(6):null};})});},{isolationLevel:'RepeatableRead'});}
  async snapshot(){return this.db.client.$transaction(async tx=>{
   const [settings,accounts,documents,payments,statements,entries,customers,suppliers]=await Promise.all([
    tx.accountingSettings.findUnique({where:{id:'primary'}}),tx.ledgerAccount.findMany({orderBy:{code:'asc'}}),
@@ -38,6 +39,7 @@ export class AccountingService {
   return tx.ledgerEntry.create({data:{...input,actorId:actor.id,lines:{create:lines}},include:{lines:true}});
  }
  private async apply(tx:Tx,actor:SessionUser,c:AccountingCommand):Promise<{id?:string;prior?:unknown;[key:string]:unknown}>{
+  if(c.action==='cost')return {...await costCommand(tx,actor,c.cost)};
   if(c.action==='setup'){if(await tx.accountingSettings.count())throw new ConflictException('Accounting setup is immutable; currency changes require a controlled migration');return tx.accountingSettings.create({data:{id:'primary',companyName:c.companyName,currency:c.currency,precision:c.precision}});}
   const s=await tx.accountingSettings.findUnique({where:{id:'primary'}});if(!s)throw new ConflictException('Configure company and currency first');
   if(c.action==='account')return tx.ledgerAccount.create({data:{code:c.code,name:c.name,kind:c.kind}});
@@ -90,6 +92,7 @@ export class AccountingService {
   }
   if(c.action==='reverse'){
    const e=await tx.ledgerEntry.findUnique({where:{id:c.id},include:{lines:true}});if(!e||!['DOCUMENT','JOURNAL'].includes(e.sourceType))throw new ConflictException('Only invoices, bills and manual journals can be reversed');if(c.date<e.date)throw new BadRequestException('Reversal cannot precede original entry');
+   if(await tx.costRecord.count({where:{sourceLineId:{in:e.lines.map(l=>l.id)}}}))throw new ConflictException('Entry has allocated inventory/production costs');
    if(e.sourceType==='DOCUMENT'){if(await tx.accountingPayment.count({where:{documentId:e.sourceId}}))throw new ConflictException('Settled documents require a credit/refund workflow');await tx.accountingDocument.update({where:{id:e.sourceId},data:{status:'REVERSED'}});}
    return this.entry(tx,actor,{reference:'REV/'+e.reference,date:c.date,sourceType:'REVERSAL',sourceId:e.id,reversalOf:e.id,reason:c.reason},e.lines.map(l=>({accountCode:l.accountCode,debit:l.credit.toString(),credit:l.debit.toString()})));
   }
@@ -102,3 +105,6 @@ export class AccountingService {
   throw new BadRequestException('Unsupported accounting action');
  }
 }
+import { costCommand } from './costing.js';
+
+

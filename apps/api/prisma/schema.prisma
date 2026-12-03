@@ -192,6 +192,7 @@ enum CorrectionStatus {
 }
 
 model User {
+  costingRecords CostRecord[]
   employeeProfile Employee? @relation("EmployeeUser")
   reviewedAttendance AttendanceRecord[] @relation("AttendanceReviewedBy")
   attendanceCorrectionRequests AttendanceCorrection[] @relation("AttendanceCorrectionRequestedBy")
@@ -781,6 +782,7 @@ model GoodsReceiptLine {
 }
 
 model RawMaterialLot {
+  costingRecords CostRecord[]
   incomingWorkflowVersion Int @default(0)
   acceptedQuantity Decimal? @db.Decimal(20, 6)
   rejectedQuantity Decimal? @db.Decimal(20, 6)
@@ -856,6 +858,7 @@ model StockReservation {
 }
 
 model RawStockMovement {
+  costingRecords CostRecord[]
   id                        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                 DateTime           @default(now()) @db.Timestamptz(6)
   reference                 String             @unique
@@ -883,6 +886,7 @@ model RawStockMovement {
 }
 
 model ProductionBatch {
+  costingRecords CostRecord[]
   finalProductionRecords FinalProductionRecord[]
   initializedAt DateTime? @db.Timestamptz(6)
   materialAllocation        MaterialRequest?          @relation("MaterialRequest_allocationBatch")
@@ -2008,6 +2012,7 @@ model AccountingSettings {
   lockedThrough String?
 }
 model LedgerAccount {
+  costingRecords CostRecord[]
   code String @id
   name String
   kind String
@@ -2037,6 +2042,7 @@ model AccountingDocument {
   @@unique([supplierId, externalReference])
 }
 model LedgerEntry {
+  costingRecords CostRecord[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique
   date String
@@ -2052,6 +2058,7 @@ model LedgerEntry {
   @@unique([sourceType, sourceId])
 }
 model LedgerLine {
+  costingRecords CostRecord[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   entryId String @db.Uuid
   entry LedgerEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
@@ -2086,3 +2093,30 @@ model AccountingCommand {
   hash String
   result Json
 }
+model CostRecord {
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict)
+ lot RawMaterialLot? @relation(fields:[lotId],references:[id],onDelete:Restrict)
+ batch ProductionBatch? @relation(fields:[batchId],references:[id],onDelete:Restrict)
+ sourceLine LedgerLine? @relation(fields:[sourceLineId],references:[id],onDelete:Restrict)
+ movement RawStockMovement? @relation(fields:[movementId],references:[id],onDelete:Restrict)
+ account LedgerAccount @relation(fields:[accountCode],references:[code],onDelete:Restrict)
+ entry LedgerEntry? @relation(fields:[entryId],references:[id],onDelete:Restrict)
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ category String
+ date String
+ reason String
+ actorId String @db.Uuid
+ lotId String? @db.Uuid
+ batchId String? @db.Uuid
+ sourceLineId String? @db.Uuid
+ movementId String? @unique @db.Uuid
+ amount Decimal @db.Decimal(24,6)
+ quantity Decimal? @db.Decimal(20,6)
+ accountCode String
+ entryId String? @unique @db.Uuid
+ @@index([lotId])
+ @@index([batchId])
+ @@index([sourceLineId])
+}
+

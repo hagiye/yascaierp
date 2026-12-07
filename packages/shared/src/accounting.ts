@@ -5,7 +5,7 @@ const date=z.iso.date();
 export const accountKindSchema=z.enum(['RECEIVABLE','PAYABLE','BANK','CLEARING','REVENUE','EXPENSE','TAX','ASSET','LIABILITY','EQUITY']);
 export const moneySchema=z.string().regex(/^(0|[1-9]\d{0,17})(\.\d{1,6})?$/);
 const positive=moneySchema.refine(v=>/[1-9]/.test(v),'Amount must be positive');
-const line=z.object({description:text,accountCode:text,amount:positive,taxAccountCode:text.optional(),taxAmount:moneySchema.default('0')}).strict();
+const line=z.object({description:text,accountCode:text,amount:positive,taxAccountCode:text.optional(),taxAmount:moneySchema.default('0'),purchaseLineId:z.uuid().optional(),quantity:moneySchema.optional(),unitPrice:moneySchema.optional()}).strict();
 const reason=z.string().trim().min(3).max(1000);
 export const accountingCommandSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('cost'),cost:costingCommandSchema}).strict(),
@@ -28,7 +28,7 @@ export const accountingSnapshotSchema=z.object({
  settings:z.object({companyName:z.string(),currency:z.string(),precision:z.number(),lockedThrough:z.string().nullable()}).nullable(),
  accounts:z.array(z.object({code:z.string(),name:z.string(),kind:accountKindSchema})),
  customers:z.array(z.object({id:z.string(),name:z.string()})),suppliers:z.array(z.object({id:z.string(),name:z.string()})),
- documents:z.array(z.object({id:z.string(),reference:z.string(),kind:z.string(),status:z.string(),date:z.string(),dueDate:z.string(),total:decimal,paid:decimal,outstanding:decimal,settlement:z.string(),party:z.string(),currency:z.string(),lines:z.array(line)})),
+ documents:z.array(z.object({id:z.string(),reference:z.string(),kind:z.string(),status:z.string(),date:z.string(),dueDate:z.string(),total:decimal,paid:decimal,outstanding:decimal,settlement:z.string(),party:z.string(),currency:z.string(),purchaseMatched:z.boolean(),purchaseMatchReason:z.string().nullable(),lines:z.array(line)})),
  payments:z.array(z.object({id:z.string(),reference:z.string(),documentId:z.string(),date:z.string(),amount:decimal,bankAccount:z.string(),reconciled:z.boolean()})),
  statements:z.array(z.object({id:z.string(),reference:z.string(),date:z.string(),amount:decimal,bankAccount:z.string(),description:z.string(),paymentId:z.string().nullable()})),
  entries:z.array(z.object({id:z.string(),reference:z.string(),date:z.string(),reason:z.string(),reversalOf:z.string().nullable(),lines:z.array(z.object({accountCode:z.string(),debit:decimal,credit:decimal}))})),

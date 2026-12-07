@@ -1,6 +1,6 @@
 import { BadRequestException,Body,Controller,Get,HttpCode,Inject,Module,Param,ParseUUIDPipe,Post,Query,Req } from '@nestjs/common';
 import { z } from 'zod';
-import { supplierInputSchema,purchaseInputSchema,budgetDecisionSchema,authorizePurchaseSchema,goodsReceiptInputSchema,purchaseQuerySchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingInspectionSchema,incomingReviewSchema,incomingPhysicalSchema } from '@yascai/shared';
+import { supplierInputSchema,purchaseInputSchema,budgetDecisionSchema,authorizePurchaseSchema,acknowledgePurchaseSchema,goodsReceiptInputSchema,purchaseQuerySchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingInspectionSchema,incomingReviewSchema,incomingPhysicalSchema } from '@yascai/shared';
 import { DatabaseModule } from '../database.service.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { MaterialsModule } from '../materials/materials.module.js';
@@ -19,6 +19,7 @@ class ProcurementController {
  @Post('requests') @RequirePermissions('procurement.request') create(@Body() b:unknown,@Req() r:AuthRequest){return this.service.create(parse(purchaseInputSchema,b),r.auth!.user);}
  @Post('requests/:id/budget-decision') @HttpCode(200) @RequirePermissions('finance.approve') decide(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.decide(id,parse(budgetDecisionSchema,b),r.auth!.user);}
  @Post('requests/:id/authorize-purchase') @HttpCode(200) @RequirePermissions('procurement.request') authorize(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.authorize(id,parse(authorizePurchaseSchema,b),r.auth!.user);}
+ @Post('requests/:id/acknowledge') @HttpCode(200) @RequirePermissions('procurement.request') acknowledge(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.acknowledge(id,parse(acknowledgePurchaseSchema,b),r.auth!.user);}
  @Post('requests/:id/receipts') @RequirePermissions('procurement.receive') receive(@Param('id',new ParseUUIDPipe()) id:string,@Body() b:unknown,@Req() r:AuthRequest){return this.service.receive(id,parse(goodsReceiptInputSchema,b),r.auth!.user);}
 }
 @Controller('incoming')

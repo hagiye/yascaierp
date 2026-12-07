@@ -83,6 +83,8 @@ enum MovementKind {
   ADJUSTMENT
   REVERSAL
   SHIPMENT
+  RETURN_RECEIPT
+  RETURN_DISPOSITION
 }
 
 enum BatchStatus {
@@ -191,7 +193,85 @@ enum CorrectionStatus {
   REJECTED
 }
 
+enum ComplaintStatus {
+  RECEIVED
+  TRIAGED
+  ASSIGNED_QA_AND_PRODUCTION
+  INVESTIGATING
+  AWAITING_DISPOSITION
+  CONTAINMENT_OR_RECALL
+  RESOLUTION_IN_PROGRESS
+  CAPA_VERIFICATION
+  CUSTOMER_RESPONSE
+  CLOSED
+  REOPENED
+}
+
+enum ComplaintSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ComplaintDispositionKind {
+  NO_DEFECT
+  INFORMATION
+  TECHNICAL_SUPPORT
+  RETURN
+  REPLACEMENT
+  CREDIT
+  REFUND
+  RECALL
+  REWORK
+  DISPOSE
+}
+
+enum InvestigationStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETE
+  ESCALATED
+}
+
+enum ReturnAuthorizationStatus {
+  REQUESTED
+  RECEIVED
+  INSPECTING
+  QUARANTINED
+  DISPOSED
+  REWORKED
+  RESTOCKED
+  CLOSED
+}
+
+enum RecallStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ACTIVE
+  CLOSED
+  CANCELLED
+}
+
+enum CapaStatus {
+  DRAFT
+  OPEN
+  EFFECTIVENESS_CHECK
+  CLOSED
+  REJECTED
+}
+
+enum RecallNoticeStatus {
+  PENDING
+  SENT
+  ACKNOWLEDGED
+  UNRESPONSIVE
+}
+
 model User {
+  customerComplaints CustomerComplaint[] @relation("CustomerComplaint_owner")
+  returnAuthorizations ReturnAuthorization[] @relation("ReturnAuthorization_actor")
   costingRecords CostRecord[]
   employeeProfile Employee? @relation("EmployeeUser")
   reviewedAttendance AttendanceRecord[] @relation("AttendanceReviewedBy")
@@ -247,6 +327,7 @@ model User {
   qCSpecification_productionApprovedBy           QCSpecification[]           @relation("QCSpecification_productionApprovedBy")
   materialRequest_createdBy                      MaterialRequest[]           @relation("MaterialRequest_createdBy")
   purchaseRequest_createdBy                      PurchaseRequest[]           @relation("PurchaseRequest_createdBy")
+  purchaseRequest_acknowledgedBy                  PurchaseRequest[]           @relation("PurchaseRequest_acknowledgedBy")
   budgetApproval_reviewer                        BudgetApproval[]            @relation("BudgetApproval_reviewer")
   goodsReceipt_receivedBy                        GoodsReceipt[]              @relation("GoodsReceipt_receivedBy")
   stockReservation_createdBy                     StockReservation[]          @relation("StockReservation_createdBy")
@@ -326,6 +407,9 @@ model UnitConversion {
 }
 
 model Customer {
+  customerComplaints CustomerComplaint[] @relation("CustomerComplaint_customer")
+  recallNotices RecallCustomerNotice[] @relation("RecallCustomerNotice_customer")
+  minimumRemainingDays Int @default(0)
   accountingDocuments AccountingDocument[]
   forecasts CustomerForecast[]
   id                         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -423,6 +507,7 @@ model Supplier {
 }
 
 model SalesOrder {
+  customerComplaints CustomerComplaint[] @relation("CustomerComplaint_order")
   accountingDocuments AccountingDocument[]
   fulfillmentEvents OrderFulfillmentEvent[]
   confirmedAt           DateTime?         @db.Timestamptz(6)
@@ -690,6 +775,11 @@ model PurchaseRequest {
   status                      RequestStatus         @default(DRAFT)
   currency                    String                @db.Char(3)
   purchaseReference           String?               @unique
+  acknowledgementReference    String?
+  acknowledgementReason       String?
+  acknowledgedAt              DateTime?             @db.Timestamptz(6)
+  acknowledgedById            String?               @db.Uuid
+  acknowledgedBy              User?                 @relation("PurchaseRequest_acknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   supplierLeadDays            Int                   @default(0)
   shippingDays                Int                   @default(0)
   customsDays                 Int                   @default(0)
@@ -886,6 +976,7 @@ model RawStockMovement {
 }
 
 model ProductionBatch {
+  customerComplaints CustomerComplaint[] @relation("CustomerComplaint_batch")
   costingRecords CostRecord[]
   finalProductionRecords FinalProductionRecord[]
   initializedAt DateTime? @db.Timestamptz(6)
@@ -1127,6 +1218,7 @@ model ReworkAuthorization {
 }
 
 model QARelease {
+  expiresOn DateTime? @db.Date
   specificationVersion Int?
   finalProductionId String? @db.Uuid
   finalProduction FinalProductionRecord? @relation("FinalProduction_releases", fields: [finalProductionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1183,6 +1275,7 @@ model FinalProductionRecord {
 }
 
 model FinishedGoodsLot {
+  returnAuthorizations ReturnAuthorization[] @relation("ReturnAuthorization_lot")
   id                        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                 DateTime                @default(now()) @db.Timestamptz(6)
   reference                 String                  @unique
@@ -1243,6 +1336,9 @@ model PreDeliveryReceipt {
 }
 
 model Shipment {
+  customerComplaints CustomerComplaint[] @relation("CustomerComplaint_shipment")
+  returnAuthorizations ReturnAuthorization[] @relation("ReturnAuthorization_shipment")
+  recallAffectedShipments RecallAffectedShipment[] @relation("RecallAffectedShipment_shipment")
   workflowManaged Boolean @default(false)
   vehicleReference String?
   fulfillmentEvents OrderFulfillmentEvent[]
@@ -1379,6 +1475,170 @@ model FinishedStockMovement {
   @@index([shipmentItemId])
   @@index([actorId])
   @@index([reversesId])
+}
+
+model CustomerComplaint {
+  id                 String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime                  @updatedAt @db.Timestamptz(6)
+  reference          String                    @unique
+  idempotencyKey     String                    @unique
+  status             ComplaintStatus           @default(RECEIVED)
+  severity           ComplaintSeverity         @default(MEDIUM)
+  customerId         String                    @db.Uuid
+  customer           Customer                  @relation("CustomerComplaint_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentId         String?                   @db.Uuid
+  shipment           Shipment?                 @relation("CustomerComplaint_shipment", fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderId            String?                   @db.Uuid
+  order              SalesOrder?               @relation("CustomerComplaint_order", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId            String?                   @db.Uuid
+  batch              ProductionBatch?          @relation("CustomerComplaint_batch", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ownerId            String                    @db.Uuid
+  owner              User                      @relation("CustomerComplaint_owner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity           Decimal                   @db.Decimal(20, 6)
+  allegedIssue       String
+  evidenceJson       Json                      @default("{}")
+  reportedAt         DateTime                  @db.Timestamptz(6)
+  promisedResponseAt DateTime                  @db.Timestamptz(6)
+  disposition        ComplaintDispositionKind?
+  dispositionReason  String?
+  dispositionAt      DateTime?                 @db.Timestamptz(6)
+  closureReason      String?
+  closedAt           DateTime?                 @db.Timestamptz(6)
+  version            Int                       @default(0)
+  investigations     ComplaintInvestigation[]
+  returns            ReturnAuthorization[]
+  recalls            RecallCase[]
+  capas              CapaRecord[]
+
+  @@index([status, severity, reportedAt])
+  @@index([customerId])
+  @@index([shipmentId])
+  @@index([batchId])
+  @@index([ownerId])
+}
+
+model ComplaintInvestigation {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+  complaintId String             @db.Uuid
+  complaint   CustomerComplaint  @relation(fields: [complaintId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  department  String
+  ownerId     String             @db.Uuid
+  dueAt       DateTime           @db.Timestamptz(6)
+  status      InvestigationStatus @default(ASSIGNED)
+  checklistJson Json             @default("{}")
+  findings    String?
+  rootCause   String?
+  completedAt DateTime?          @db.Timestamptz(6)
+
+  @@unique([complaintId, department])
+  @@index([ownerId])
+  @@index([status, dueAt])
+}
+
+model ReturnAuthorization {
+  id              String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime                 @updatedAt @db.Timestamptz(6)
+  reference       String                   @unique
+  idempotencyKey  String                   @unique
+  complaintId     String                   @db.Uuid
+  complaint       CustomerComplaint        @relation(fields: [complaintId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentId      String?                  @db.Uuid
+  shipment        Shipment?                @relation("ReturnAuthorization_shipment", fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  finishedLotId   String?                  @db.Uuid
+  finishedLot     FinishedGoodsLot?        @relation("ReturnAuthorization_lot", fields: [finishedLotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  expectedQuantity Decimal                  @db.Decimal(20, 6)
+  receivedQuantity Decimal                  @default(0) @db.Decimal(20, 6)
+  location        String                   @default("DEMO/UNAPPROVED QUARANTINE")
+  status          ReturnAuthorizationStatus @default(REQUESTED)
+  reason          String
+  receivedAt      DateTime?                @db.Timestamptz(6)
+  dispositionReason String?
+  actorId         String                   @db.Uuid
+  actor           User                     @relation("ReturnAuthorization_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([complaintId])
+  @@index([shipmentId])
+  @@index([status])
+}
+
+model RecallCase {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt      DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(6)
+  reference      String        @unique
+  idempotencyKey String        @unique
+  complaintId    String?       @db.Uuid
+  complaint      CustomerComplaint? @relation(fields: [complaintId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  severity       ComplaintSeverity
+  status         RecallStatus  @default(DRAFT)
+  reason         String
+  scopeJson      Json
+  scopeSnapshot  Json
+  scopeVersion   Int           @default(1)
+  approvedById   String?
+  approvedAt     DateTime?     @db.Timestamptz(6)
+  closedAt       DateTime?     @db.Timestamptz(6)
+  closureReason  String?
+  affected       RecallAffectedShipment[]
+  notices        RecallCustomerNotice[]
+
+  @@index([status, severity])
+  @@index([complaintId])
+}
+
+model RecallAffectedShipment {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recallId     String      @db.Uuid
+  recall       RecallCase  @relation(fields: [recallId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentId   String      @db.Uuid
+  shipment     Shipment    @relation("RecallAffectedShipment_shipment", fields: [shipmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  deliveredQuantity Decimal @db.Decimal(20, 6)
+  recoveredQuantity Decimal @default(0) @db.Decimal(20, 6)
+  dispositionQuantity Decimal @default(0) @db.Decimal(20, 6)
+  unrecoveredReason String?
+
+  @@unique([recallId, shipmentId])
+  @@index([shipmentId])
+}
+
+model RecallCustomerNotice {
+  id         String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt  DateTime          @default(now()) @db.Timestamptz(6)
+  recallId   String            @db.Uuid
+  recall     RecallCase        @relation(fields: [recallId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customerId String            @db.Uuid
+  customer   Customer          @relation("RecallCustomerNotice_customer", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status     RecallNoticeStatus @default(PENDING)
+  sentAt     DateTime?         @db.Timestamptz(6)
+  acknowledgedAt DateTime?     @db.Timestamptz(6)
+  evidenceJson Json            @default("{}")
+
+  @@unique([recallId, customerId])
+  @@index([status])
+}
+
+model CapaRecord {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt    DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(6)
+  reference    String      @unique
+  idempotencyKey String    @unique
+  complaintId  String      @db.Uuid
+  complaint    CustomerComplaint @relation(fields: [complaintId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status       CapaStatus  @default(DRAFT)
+  ownerId      String      @db.Uuid
+  rootCause    String?
+  correctiveAction String?
+  preventiveAction String?
+  effectivenessEvidence String?
+  dueAt        DateTime    @db.Timestamptz(6)
+  closedAt     DateTime?   @db.Timestamptz(6)
+
+  @@index([status, dueAt])
+  @@index([complaintId])
 }
 
 model OutboxEvent {
@@ -2031,6 +2291,8 @@ model AccountingDocument {
   order SalesOrder? @relation(fields: [orderId], references: [id], onDelete: Restrict)
   purchaseId String? @db.Uuid
   purchase PurchaseRequest? @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  purchaseMatched Boolean @default(false)
+  purchaseMatchReason String?
   externalReference String?
   date String
   dueDate String

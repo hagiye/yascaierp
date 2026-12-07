@@ -54,3 +54,13 @@ test('batch postings cannot precede existing costs',async()=>{
  await assert.rejects(()=>costCommand(f.cast(),actor,{...common,operation:'complete',batchId:id,targetAccount:'FG'}),/precedes existing batch costs/);
  assert.equal(f.entries.length,0);
 });
+
+test('material issue valuation cannot precede its landed cost evidence',async()=>{
+ const f=fixture();
+ const tx={...f.tx,
+  rawStockMovement:{findUniqueOrThrow:async()=>({id,kind:'ISSUE',batchId:id,lotId:id,quantityDelta:D('-1'),createdAt:new Date('2025-12-31'),lot:{receivedQuantity:D('3')}})},
+  costRecord:{...f.tx.costRecord,findMany:async()=>[{category:'MATERIAL',amount:D('100'),date:'2026-01-02',accountCode:'RAW'}]},
+ };
+ await assert.rejects(()=>costCommand(tx as unknown as Prisma.TransactionClient,actor,{...common,operation:'issue',movementId:id}),/precedes landed costs/);
+ assert.equal(f.entries.length,0);assert.equal(f.records.length,0);
+});

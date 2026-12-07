@@ -52,16 +52,38 @@ export class AccountingService {
    }else{
     if(!c.supplierId||c.customerId||c.orderId||!c.externalReference)throw new BadRequestException('Bill requires supplier and supplier invoice reference');
     const supplier=await tx.supplier.findUnique({where:{id:c.supplierId}});if(!supplier?.active)throw new BadRequestException('Active supplier required');
-    if(c.purchaseId){const purchase=await tx.purchaseRequest.findUnique({where:{id:c.purchaseId}});if(!purchase||purchase.supplierId!==c.supplierId||!purchase.purchaseReference)throw new BadRequestException('Authorized supplier purchase reference required');}
+    if(c.purchaseId){
+     const purchase=await tx.purchaseRequest.findUnique({where:{id:c.purchaseId},include:{purchaseRequestLine_request:{include:{goodsReceiptLine_purchaseLine:{include:{receipt:true}}}},budgetApproval_request:true}});
+     if(!purchase||purchase.supplierId!==c.supplierId||!purchase.purchaseReference||purchase.currency!==s.currency||!purchase.acknowledgementReference)throw new BadRequestException('Acknowledged authorized supplier purchase in company currency required');
+     if(!['APPROVED','PARTIALLY_RECEIVED','RECEIVED'].includes(purchase.status)||!purchase.budgetApproval_request.some(b=>b.decision==='APPROVED'))throw new BadRequestException('Finance-approved purchase and recorded supplier acknowledgement required');
+     const billedDocs=await tx.accountingDocument.findMany({where:{kind:'BILL',purchaseId:purchase.id,status:{in:['DRAFT','POSTED']}}});
+     const prior=new Map<string,string>();
+     for(const d of billedDocs){for(const raw of d.lines as {purchaseLineId?:string;quantity?:string}[]){if(raw.purchaseLineId&&raw.quantity)prior.set(raw.purchaseLineId,D(prior.get(raw.purchaseLineId)??0).plus(raw.quantity).toString());}}
+     for(const l of c.lines){
+      if(!l.purchaseLineId||!l.quantity||!l.unitPrice)throw new BadRequestException('Every matched supplier bill line requires PO line, quantity and unit price');
+      const poLine=purchase.purchaseRequestLine_request.find(pl=>pl.id===l.purchaseLineId);if(!poLine)throw new BadRequestException('Bill line does not belong to the purchase order');
+      if(!D(l.unitPrice).eq(poLine.estimatedUnitCost))throw new BadRequestException('Supplier bill unit price does not match the purchase order');
+      const billAmount=D(l.quantity).mul(l.unitPrice);if(!D(l.amount).eq(billAmount))throw new BadRequestException('Supplier bill line amount does not equal quantity times PO unit price');
+      const received=poLine.goodsReceiptLine_purchaseLine.reduce((n,r)=>n.plus(r.quantity.toFixed()),D(0));
+      const alreadyBilled=D(prior.get(poLine.id)??0);
+      if(alreadyBilled.plus(l.quantity).gt(received))throw new ConflictException('Supplier bill quantity exceeds matched goods receipt quantity');
+      if(alreadyBilled.plus(l.quantity).gt(poLine.quantity))throw new ConflictException('Supplier bill quantity exceeds the purchase order line');
+      const receiptDates=poLine.goodsReceiptLine_purchaseLine.map(r=>r.receipt.receivedAt.toISOString().slice(0,10));
+      if(receiptDates.length&&c.date<receiptDates.sort()[0]!)throw new BadRequestException('Supplier bill cannot precede the earliest goods receipt');
+     }
+    }
    }
    let total=D(0);for(const l of c.lines){await this.account(tx,l.accountCode,c.kind==='INVOICE'?['REVENUE']:['EXPENSE','ASSET']);const tax=exact(l.taxAmount,s.precision);if(tax.gt(0)){if(!l.taxAccountCode)throw new BadRequestException('Tax account required');await this.account(tx,l.taxAccountCode,['TAX']);}total=total.plus(exact(l.amount,s.precision)).plus(tax);}
    exact(total.toString(),s.precision);
    const {action:_,reason:__,lines,...data}=c;void _;void __;
-   return tx.accountingDocument.create({data:{...data,currency:s.currency,total,lines:json(lines)}});
+   const purchaseMatched=c.kind==='BILL'&&!!c.purchaseId;
+   const purchaseMatchReason=purchaseMatched?'PO, goods receipt and supplier bill quantities and prices match':'Supplier bill is not linked to a matched purchase order';
+   return tx.accountingDocument.create({data:{...data,currency:s.currency,total,lines:json(lines),purchaseMatched,purchaseMatchReason}});
   }
   if(c.action==='cancel'){const d=await tx.accountingDocument.findUnique({where:{id:c.id}});if(!d||d.status!=='DRAFT')throw new ConflictException('Only draft documents can be cancelled');openDate(d.date,s.lockedThrough);return {...await tx.accountingDocument.update({where:{id:d.id},data:{status:'CANCELLED'}}),prior:{status:d.status}};}
   if(c.action==='post'){
    const d=await tx.accountingDocument.findUnique({where:{id:c.id}});if(!d)throw new NotFoundException('Document not found');if(d.status!=='DRAFT')throw new ConflictException('Only draft documents can be posted');
+   if(d.kind==='BILL'&&!d.purchaseMatched)throw new ConflictException(d.purchaseMatchReason??'Supplier bill must match an acknowledged purchase order and goods receipt');
    await this.account(tx,c.controlAccount,[d.kind==='INVOICE'?'RECEIVABLE':'PAYABLE']);
    const invoice=d.kind==='INVOICE';const lines:{accountCode:string;debit:string;credit:string}[]=[{accountCode:c.controlAccount,debit:invoice?d.total.toString():'0',credit:invoice?'0':d.total.toString()}];
    for(const l of d.lines as {accountCode:string;amount:string;taxAccountCode?:string;taxAmount:string}[]){lines.push({accountCode:l.accountCode,debit:invoice?'0':l.amount,credit:invoice?l.amount:'0'});if(D(l.taxAmount).gt(0))lines.push({accountCode:l.taxAccountCode!,debit:invoice?'0':l.taxAmount,credit:invoice?l.taxAmount:'0'});}
@@ -70,6 +92,7 @@ export class AccountingService {
   }
   if(c.action==='payment'){
    const d=await tx.accountingDocument.findUnique({where:{id:c.documentId},include:{payments:true}});if(!d||d.status!=='POSTED')throw new ConflictException('Posted document required');if(c.date<d.date)throw new BadRequestException('Payment cannot precede document');
+   if(d.kind==='BILL'&&!d.purchaseMatched)throw new ConflictException('Unmatched supplier bill cannot be paid');if(c.date<d.date)throw new BadRequestException('Payment cannot precede document');
    const paid=d.payments.reduce((a,p)=>a.plus(p.amount),D(0));paymentLimit(exact(c.amount,s.precision).toString(),d.total.minus(paid).toString());
    await this.account(tx,c.bankAccount,['BANK']);await this.account(tx,c.clearingAccount,['CLEARING']);
    const original=await tx.ledgerEntry.findUniqueOrThrow({where:{sourceType_sourceId:{sourceType:'DOCUMENT',sourceId:d.id}},include:{lines:{include:{account:true}}}});

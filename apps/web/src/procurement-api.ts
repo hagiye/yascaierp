@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { procurementOptionsSchema,purchaseListSchema,purchaseDetailSchema,purchaseInputSchema,supplierInputSchema,budgetDecisionSchema,authorizePurchaseSchema,goodsReceiptInputSchema,incomingOptionsSchema,incomingSpecViewSchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingLotViewSchema,incomingInspectionSchema,incomingReviewSchema,incomingPhysicalSchema } from '@yascai/shared';
+import { procurementOptionsSchema,purchaseListSchema,purchaseDetailSchema,purchaseInputSchema,supplierInputSchema,budgetDecisionSchema,authorizePurchaseSchema,acknowledgePurchaseSchema,goodsReceiptInputSchema,incomingOptionsSchema,incomingSpecViewSchema,incomingSpecInputSchema,incomingSpecActionSchema,incomingLotViewSchema,incomingInspectionSchema,incomingReviewSchema,incomingPhysicalSchema } from '@yascai/shared';
 import { request } from './api';
 const get=async(path:string)=>(await request('/api'+path)).json();
 const post=async(path:string,body:unknown,csrf:string)=>(await request('/api'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)})).json();
@@ -10,6 +10,7 @@ export async function createPurchase(input:unknown,csrf:string){return purchaseD
 export async function createSupplier(input:unknown,csrf:string){return z.object({id:z.uuid(),code:z.string(),name:z.string()}).strict().parse(await post('/procurement/suppliers',supplierInputSchema.parse(input),csrf));}
 export async function decideBudget(id:string,input:unknown,csrf:string){return purchaseDetailSchema.parse(await post('/procurement/requests/'+id+'/budget-decision',budgetDecisionSchema.parse(input),csrf));}
 export async function authorizePurchase(id:string,input:unknown,csrf:string){return purchaseDetailSchema.parse(await post('/procurement/requests/'+id+'/authorize-purchase',authorizePurchaseSchema.parse(input),csrf));}
+export async function acknowledgePurchase(id:string,input:unknown,csrf:string){return purchaseDetailSchema.parse(await post('/procurement/requests/'+id+'/acknowledge',acknowledgePurchaseSchema.parse(input),csrf));}
 export async function receivePurchase(id:string,input:unknown,csrf:string){return purchaseDetailSchema.parse(await post('/procurement/requests/'+id+'/receipts',goodsReceiptInputSchema.parse(input),csrf));}
 export async function getIncomingOptions(){return incomingOptionsSchema.parse(await get('/incoming/options'));}
 export async function getIncomingSpecifications(){return z.array(incomingSpecViewSchema).parse(await get('/incoming/specifications'));}

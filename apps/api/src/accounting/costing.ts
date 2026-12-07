@@ -36,6 +36,7 @@ export async function costCommand(tx:Tx,actor:SessionUser,c:CostingCommand){
   lotId=movement.lotId;batchId=movement.batchId;movementId=movement.id;category='ISSUE';quantity=movement.quantityDelta.negated();
   const landed=await tx.costRecord.findMany({where:{lotId,category:{in:['MATERIAL','FREIGHT','DUTY']}}});
   if(!landed.some(v=>v.category==='MATERIAL'))throw new ConflictException('Actual material cost is missing');
+  if(landed.some(v=>v.date>c.date))throw new ConflictException('Issue cost date precedes landed costs');
   creditAccount=landed[0]!.accountCode;
   const total=landed.reduce((s,r)=>s.plus(r.amount),D(0));
   const used=await tx.costRecord.aggregate({where:{lotId,category:'ISSUE'},_sum:{amount:true,quantity:true}});

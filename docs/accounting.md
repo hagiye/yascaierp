@@ -27,8 +27,18 @@ This is a single legal entity and single base currency pilot, not Odoo feature p
 
 Period close is an irreversible posting-date lock with reconciliation gates, not a statutory year-end close. Bank matching confirms recorded transactions; it does not verify bank statement opening/closing balances. Finance must validate chart, tax handling, opening balances, recognition, document numbering and closing policies before live use. No production deployment was performed.
 
+## Inventory valuation and production costing
+
+The Costing tab supports Finance allocation of posted actual material, freight and duty debits to raw lots, and labor/overhead debits to batches. Actual issue movements transfer proportional lot value to WIP; the final issue receives the rounding residual. Landed costs freeze after the first costed issue. Scrap transfers WIP to expense. Completion transfers remaining WIP to finished inventory only for QA-released batches with all actual issues costed and reconciled output quantity. Rates use the batch unit, so cost/kg is available for kg batches. Automatic shipment COGS and subsequent landed-cost adjustments remain unsupported.
+
+Commands use the accounting transaction lock, idempotency key, audit and outbox. Cost history is immutable. Posting dates must follow the underlying receipt/issue and cost evidence and respect closed periods. Finance must confirm attributable source costs and account selection before closing a batch; the system cannot establish whether all supplier or conversion charges have arrived.
+
+Resume verification on 7 December 2026: all eight focused costing tests passed. Added a regression rejecting issue valuation before landed-cost evidence. Database migration verification was attempted but PostgreSQL at localhost:55432 refused connections; Docker startup failed because its daemon was unavailable. No migration was applied in this resume.
+
+Workspace lint, typecheck, build, Prisma schema validation and diff whitespace checks passed. All 49 API unit tests passed. The wider frontend suite reported a Shipping test failure, so the complete workspace test run is not green. Build emitted bundle-size and dependency annotation warnings. This resume also repaired an existing missing closing brace in accounting document creation and removed an unused customer-care type import required for lint.
+
 ## Migration
 
-New migration: 202612010001_standalone_accounting. Run npm run db:validate and npm run db:migrate against the authorized local/pilot database, then restart the API. No historical migrations are changed by this work. See accounting-verification.md for actual executed checks.
+Accounting migrations include 202612010001_standalone_accounting and 202612020001_actual_costing. Run npm run db:validate and npm run db:migrate against the authorized local/pilot database, then restart the API. No historical migrations are changed by this work. See accounting-verification.md for earlier executed checks.
 
 Benchmark references: [Odoo accounting](https://www.odoo.com/documentation/19.0/applications/finance/accounting.html), [bank reconciliation](https://www.odoo.com/documentation/19.0/applications/finance/accounting/bank/reconciliation.html), [year-end closing](https://www.odoo.com/documentation/19.0/applications/finance/accounting/reporting/year_end.html).

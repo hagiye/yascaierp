@@ -136,7 +136,7 @@ test('empty database migration and relational integrity (DEMO/UNAPPROVED fixture
     await insert('QCResult',{attemptId:retest,checkId:frozen,outcome:'PASS',qualitativeValue:checkData.expectedValue,evidence:'{"label":"DEMO/UNAPPROVED"}'});
 
     // These are structural fixtures, not authorized production or workflow proof.
-    const releaseData = {reviewerId:user,specificationId:finalSpec,decision:'APPROVE',quantity:'5.123456',reason:'DEMO/UNAPPROVED structural fixture'};
+    const releaseData = {reviewerId:user,specificationId:finalSpec,decision:'APPROVE',expiresOn:'2099-12-31',quantity:'5.123456',reason:'DEMO/UNAPPROVED structural fixture'};
     const release = await insert('QARelease',{...releaseData,batchId:batch,reference:reference(),idempotencyKey:reference()});
     const release2 = await insert('QARelease',{...releaseData,quantity:'5',batchId:batch2,reference:reference(),idempotencyKey:reference()});
     const lotData = {batchId:batch,releaseId:release,unitId:unit,quantity:'5.123456',onHandQuantity:'5.123456'};

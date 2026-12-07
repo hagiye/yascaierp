@@ -1,6 +1,6 @@
 ﻿import { BadRequestException,Body,Controller,Get,HttpCode,Inject,Module,Param,ParseUUIDPipe,Post,Query,Req } from '@nestjs/common';
 import { z } from 'zod';
-import { customerInputSchema,contractInputSchema,newOrderSchema,orderDecisionSchema,orderQuerySchema } from '@yascai/shared';
+import { customerInputSchema,customerShelfLifeSchema,contractInputSchema,newOrderSchema,orderDecisionSchema,orderQuerySchema } from '@yascai/shared';
 import { Authenticated,RequirePermissions } from '../auth/access.guard.js';
 import type { AuthRequest } from '../auth/http.js';
 import { DatabaseModule } from '../database.service.js';
@@ -26,6 +26,7 @@ export class OrdersController {
 export class CustomersController {
  constructor(@Inject(OrderReferences) private readonly references:OrderReferences){}
  @Post() @RequirePermissions('orders.create') create(@Body() body:unknown,@Req() req:AuthRequest){return this.references.createCustomer(parse(customerInputSchema,body),req.auth!.user);}
+ @Post(':id/shelf-life') @RequirePermissions('orders.create') shelfLife(@Param('id',new ParseUUIDPipe()) id:string,@Body() body:unknown,@Req() req:AuthRequest){return this.references.setShelfLife(id,parse(customerShelfLifeSchema,body),req.auth!.user);}
  @Post(':id/contracts') @RequirePermissions('orders.create') reference(@Param('id',new ParseUUIDPipe()) id:string,@Body() body:unknown,@Req() req:AuthRequest){return this.references.recordContract(id,parse(contractInputSchema,body),req.auth!.user);}
 }
 @Controller('order-notifications')

@@ -1,8 +1,14 @@
 import type { Permission,Role } from '@yascai/shared';
-export type Department='MARKETING'|'PRODUCTION'|'STORE'|'PROCUREMENT'|'FINANCE'|'QC'|'QA'|'DISPATCH'|'PLANNING'|'MANAGEMENT'|'REPORTING';
+export type Department='MARKETING'|'PRODUCTION'|'STORE'|'PROCUREMENT'|'FINANCE'|'QC'|'QA'|'DISPATCH'|'PLANNING'|'MANAGEMENT'|'REPORTING'|'CUSTOMER_CARE';
 type Policy={roles:Role[];permissions:Permission[];department:Department;priority:'NORMAL'|'HIGH'|'CRITICAL';acknowledgeHours:number|null;escalateTo:Role[]};
 const group=<const T extends readonly string[]>(names:T,department:Department,roles:Role[],permissions:Permission[],priority:Policy['priority']='NORMAL',hours:number|null=null):Record<T[number],Policy>=>Object.fromEntries(names.map(name=>[name,{roles,permissions,department,priority,acknowledgeHours:hours,escalateTo:hours?['GENERAL_MANAGER']:[]}])) as Record<T[number],Policy>;
 export const notificationPolicies={
+ ...group(['CUSTOMER_COMPLAINT_CREATED','COMPLAINT_INVESTIGATION_ASSIGNED'],'CUSTOMER_CARE',['MARKETING','QA_MANAGER','PRODUCTION'],['customer-care.read'],'CRITICAL',4),
+ ...group(['COMPLAINT_CRITICAL_ESCALATED'],'CUSTOMER_CARE',['GENERAL_MANAGER','QA_MANAGER','PRODUCTION','MARKETING'],['customer-care.read'],'CRITICAL',2),
+ ...group(['COMPLAINT_DISPOSITION'],'CUSTOMER_CARE',['MARKETING','FINANCE','PRODUCTION','QA_MANAGER'],['customer-care.read'],'HIGH',24),
+ ...group(['RETURN_RECEIVED'],'CUSTOMER_CARE',['STORE','QA_MANAGER','MARKETING','FINANCE'],['customer-care.read'],'HIGH',8),
+ ...group(['RECALL_APPROVAL_REQUIRED'],'CUSTOMER_CARE',['QA_MANAGER','GENERAL_MANAGER'],['customer-care.recall'],'CRITICAL',4),
+ ...group(['RECALL_APPROVED','RECALL_CLOSED'],'CUSTOMER_CARE',['MARKETING','STORE','DISPATCH','FINANCE','PRODUCTION','QA_MANAGER','GENERAL_MANAGER'],['customer-care.read'],'CRITICAL',4),
  ...group(['ACCOUNTING_CHANGED'],'FINANCE',['FINANCE'],['accounting.read']),
  ...group(['ORDER_CONFIRMED'],'MARKETING',['FINANCE','STORE','PRODUCTION'],['orders.read'],'HIGH',24),
  ...group(['ORDER_ACCEPTED'],'PRODUCTION',['MARKETING','FINANCE','STORE'],['orders.read']),

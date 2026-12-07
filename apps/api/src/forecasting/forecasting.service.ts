@@ -157,6 +157,7 @@ export class ForecastingService {
    if(!plan)throw new BadRequestException('A saved demand plan covering the horizon is required');
    const centers=await this.ensureWorkCenters(tx);
    const existing=await tx.plannedBatch.findMany({where:{plan:{status:'APPROVED'},workCenterId:{in:centers.map(c=>c.id)},plannedStartAt:{lt:toAt},plannedEndAt:{gt:fromAt}}});
+   const maintenance=await tx.maintenanceWorkOrder.findMany({where:{status:{in:['SCHEDULED','IN_PROGRESS','ON_HOLD']},scheduledStartAt:{lt:toAt},scheduledEndAt:{gt:fromAt},equipment:{workCenterId:{in:centers.map(c=>c.id)}}},include:{equipment:{select:{workCenterId:true}}}});
    const batches:Array<{orderItemId:string|null;productId:string;unitId:string;workCenterId:string;plannedQuantity:string;plannedStartAt:Date;plannedEndAt:Date;actualQuantity:string;status:string;delayReason:string|null;responsibility:string;trace:ReturnType<typeof json>}>=[];
    const exceptions:{code:string;severity:'INFO'|'WARNING'|'CRITICAL';message:string;entityId:string|null}[]=[];
    let cursor=new Date(fromAt);
@@ -172,7 +173,7 @@ export class ForecastingService {
     let end=new Date(start.getTime()+duration*86400000);
     if(end>line.needAt)end=new Date(line.needAt);
     if(end<=start)end=new Date(start.getTime()+86400000);
-    const overlap:boolean=existing.some(e=>e.workCenterId===center.id&&start<e.plannedEndAt&&end>e.plannedStartAt)||batches.some(e=>e.workCenterId===center.id&&start<e.plannedEndAt&&end>e.plannedStartAt);
+    const overlap:boolean=existing.some(e=>e.workCenterId===center.id&&start<e.plannedEndAt&&end>e.plannedStartAt)||maintenance.some(e=>e.equipment.workCenterId===center.id&&start<e.scheduledEndAt&&end>e.scheduledStartAt)||batches.some(e=>e.workCenterId===center.id&&start<e.plannedEndAt&&end>e.plannedStartAt);
     if(overlap){
      start=new Date(Math.max(start.getTime(),cursor.getTime()+batches.length*86400000));
      end=new Date(start.getTime()+duration*86400000);
@@ -201,6 +202,8 @@ export class ForecastingService {
    for(const batch of p.plannedBatches){
     const conflict=await tx.plannedBatch.findMany({where:{plan:{status:'APPROVED'},workCenterId:batch.workCenterId,plannedStartAt:{lt:batch.plannedEndAt},plannedEndAt:{gt:batch.plannedStartAt}}});
     if(conflict.length)throw new ConflictException('Committed work-center overlap blocks plan approval');
+    const maintenanceConflict=await tx.maintenanceWorkOrder.findMany({where:{status:{in:['SCHEDULED','IN_PROGRESS','ON_HOLD']},scheduledStartAt:{lt:batch.plannedEndAt},scheduledEndAt:{gt:batch.plannedStartAt},equipment:{workCenterId:batch.workCenterId}}});
+    if(maintenanceConflict.length)throw new ConflictException('Scheduled maintenance downtime blocks production-plan approval');
    }
    await tx.productionPlan.update({where:{id},data:{status:'APPROVED',approvedById:actor.id,approvedAt:new Date(),version:{increment:1}}});
    await tx.plannedBatch.updateMany({where:{planId:id},data:{status:'APPROVED'}});

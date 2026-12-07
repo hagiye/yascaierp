@@ -9,6 +9,43 @@ datasource db {
   provider = "postgresql"
 }
 
+enum EquipmentStatus {
+  ACTIVE
+  UNDER_MAINTENANCE
+  OUT_OF_SERVICE
+  RETIRED
+}
+
+enum EquipmentCriticality {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum MaintenanceType {
+  PREVENTIVE
+  BREAKDOWN
+  CORRECTIVE
+  CALIBRATION
+}
+
+enum MaintenancePriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum MaintenanceWorkOrderStatus {
+  DRAFT
+  SCHEDULED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
 enum Role {
   MARKETING
   PRODUCTION
@@ -2059,6 +2096,7 @@ model WorkCenter {
  maintenance   Json
  shifts        Json
  plannedBatches PlannedBatch[]
+ equipment      MaintenanceEquipment[]
 
  @@index([unitId])
 }
@@ -2528,5 +2566,95 @@ model WarehouseCommand {
  key String @id @db.Uuid
  hash String
  result Json
+}
+
+model MaintenanceEquipment {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ code String @unique
+ name String
+ serialNumber String?
+ location String
+ status EquipmentStatus @default(ACTIVE)
+ criticality EquipmentCriticality
+ workCenterId String? @db.Uuid
+ workCenter WorkCenter? @relation(fields:[workCenterId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ plans MaintenancePlan[]
+ workOrders MaintenanceWorkOrder[]
+ @@index([status,criticality])
+ @@index([workCenterId])
+}
+
+model MaintenancePlan {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ idempotencyKey String @unique
+ equipmentId String @db.Uuid
+ equipment MaintenanceEquipment @relation(fields:[equipmentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ name String
+ frequencyDays Int
+ meterInterval Decimal? @db.Decimal(20,6)
+ nextDueAt DateTime @db.Timestamptz(6)
+ instructions String
+ active Boolean @default(true)
+ workOrders MaintenanceWorkOrder[]
+ @@index([equipmentId,nextDueAt])
+}
+
+model MaintenanceWorkOrder {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ idempotencyKey String @unique
+ reference String @unique
+ equipmentId String @db.Uuid
+ equipment MaintenanceEquipment @relation(fields:[equipmentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ planId String? @db.Uuid
+ plan MaintenancePlan? @relation(fields:[planId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ type MaintenanceType
+ priority MaintenancePriority
+ status MaintenanceWorkOrderStatus @default(DRAFT)
+ description String
+ scheduledStartAt DateTime @db.Timestamptz(6)
+ scheduledEndAt DateTime @db.Timestamptz(6)
+ actualStartAt DateTime? @db.Timestamptz(6)
+ actualEndAt DateTime? @db.Timestamptz(6)
+ downtimeMinutes Int @default(0)
+ failureCause String?
+ workPerformed String?
+ createdById String @db.Uuid
+ completedById String?
+ partIssues MaintenancePartIssue[]
+ @@index([equipmentId,status,scheduledStartAt])
+ @@index([status,priority])
+}
+
+model MaintenanceSparePart {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ code String @unique
+ name String
+ unitCode String @default("EA")
+ availableQuantity Decimal @db.Decimal(20,6)
+ reservedQuantity Decimal @default(0) @db.Decimal(20,6)
+ issues MaintenancePartIssue[]
+ @@index([code])
+}
+
+model MaintenancePartIssue {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ idempotencyKey String @unique
+ workOrderId String @db.Uuid
+ workOrder MaintenanceWorkOrder @relation(fields:[workOrderId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ partId String @db.Uuid
+ part MaintenanceSparePart @relation(fields:[partId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ quantity Decimal @db.Decimal(20,6)
+ actorId String @db.Uuid
+ reason String
+ @@index([workOrderId])
+ @@index([partId])
 }
 

@@ -14,6 +14,12 @@ test('missing expiry, expiry day, expired stock and dates before manufacturing b
  assert.throws(()=>assertShelfLife({...release,expiresOn:new Date('2026-12-04')},new Date('2026-12-04'),0),/required/);
 });
 
+test('remaining shelf life changes at Nairobi midnight rather than UTC midnight',()=>{
+ assert.doesNotThrow(()=>assertShelfLife(release,new Date('2026-12-04T20:59:59Z'),10));
+ assert.throws(()=>assertShelfLife(release,new Date('2026-12-04T21:00:00Z'),10),/insufficient/);
+ assert.throws(()=>assertShelfLife(release,new Date('2026-12-13T21:00:00Z'),0),/Expired/);
+});
+
 import { ShippingService } from '../src/shipping/shipping.service.js';
 import { D } from '../src/materials/calculation.js';
 import type { DatabaseService } from '../src/database.service.js';
@@ -53,4 +59,13 @@ test('shipment service rejects bypassing earlier eligible stock before writing s
 test('shipment service rejects expired and customer-ineligible lots on direct calls',async()=>{
  for(const kind of ['expired','customer']){const f=shippingFixture();if(kind==='expired'){f.late.transfer.lot.release.createdAt=new Date(Date.now()-86400000*30);f.late.transfer.lot.release.expiresOn=new Date(localDay(new Date()));}else f.order.customer.minimumRemainingDays=21;
  await assert.rejects(()=>f.service.confirm(f.input,{} as SessionUser),/Expired|insufficient/);assert.equal(f.movements(),0);}
+});
+
+test('backdated shipment cannot bypass stock that is expired today',async()=>{
+ const f=shippingFixture();
+ f.late.transfer.lot.release.createdAt=new Date(Date.now()-30*86400000);
+ f.late.transfer.lot.release.expiresOn=new Date(localDay(new Date()));
+ f.input.shippedAt=new Date(Date.now()-10*86400000).toISOString();
+ await assert.rejects(()=>f.service.confirm(f.input,{} as SessionUser),/Expired/);
+ assert.equal(f.movements(),0);
 });

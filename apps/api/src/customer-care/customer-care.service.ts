@@ -13,6 +13,8 @@ import type {
 import { DatabaseService } from '../database.service.js';
 import { OrderNotifications } from '../orders/notifications.js';
 import { D } from '../materials/calculation.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { createHash } from 'node:crypto';
 
 @Injectable()
 export class CustomerCareService {
@@ -27,7 +29,7 @@ export class CustomerCareService {
     if (!actor.roles.includes('MARKETING') && !actor.roles.includes('GENERAL_MANAGER')) throw new BadRequestException('Marketing or authorized management owns complaint intake');
     return this.db.client.$transaction(async tx => {
       const duplicate = await tx.customerComplaint.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
-      if (duplicate) return this.detail(duplicate.id);
+      if (duplicate) return this.detail(duplicate.id, tx);
       const customer = await tx.customer.findUnique({ where: { id: input.customerId } });
       if (!customer?.active) throw new ConflictException('An active customer is required');
       if (input.shipmentId) {
@@ -76,7 +78,7 @@ export class CustomerCareService {
         requestHash: input.idempotencyKey, action: 'COMPLAINT_CRITICAL_ESCALATED', reason: input.allegedIssue,
         roles: ['QA_MANAGER','PRODUCTION','GENERAL_MANAGER'], link: '/customer-care/complaints/' + complaint.id,
       });
-      return this.detail(complaint.id);
+      return this.detail(complaint.id, tx);
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
@@ -86,9 +88,10 @@ export class CustomerCareService {
       await tx.$queryRaw`SELECT id FROM "CustomerComplaint" WHERE id=${id}::uuid FOR UPDATE`;
       const complaint = await tx.customerComplaint.findUniqueOrThrow({ where: { id } });
       if (!['RECEIVED','TRIAGED','REOPENED'].includes(complaint.status)) throw new ConflictException('Complaint is not in triage');
-      for (const ownerId of [input.qaOwnerId, input.productionOwnerId]) {
+      if(input.qaOwnerId===input.productionOwnerId)throw new BadRequestException('Separate QA and Production investigation owners required');
+      for (const [ownerId,requiredRole] of [[input.qaOwnerId,'QA_MANAGER'],[input.productionOwnerId,'PRODUCTION']] as const) {
         const owner = await tx.user.findUnique({ where: { id: ownerId }, include: { roleAssignment_user: { where: { revokedAt: null } } } });
-        if (!owner?.active) throw new BadRequestException('Investigation owner must be active');
+        if (!owner?.active||!owner.roleAssignment_user.some(r=>r.role===requiredRole)) throw new BadRequestException('Investigation owner must be active with the required department role');
       }
       await tx.complaintInvestigation.createMany({
         data: [
@@ -100,7 +103,7 @@ export class CustomerCareService {
       await tx.customerComplaint.update({ where: { id }, data: { status: 'ASSIGNED_QA_AND_PRODUCTION', severity: input.severity ?? complaint.severity, version: { increment: 1 } } });
       await tx.auditEntry.create({ data: { actorId: actor.id, entityType: 'CustomerComplaint', entityId: id, action: 'COMPLAINT_TRIAGED', reason: input.reason, priorState: { status: complaint.status, version: complaint.version }, currentState: { status: 'ASSIGNED_QA_AND_PRODUCTION', qaOwnerId: input.qaOwnerId, productionOwnerId: input.productionOwnerId } } });
       await this.events.publishWorkflow(tx, { id, entityType: 'CustomerComplaint', actorId: actor.id, key: input.idempotencyKey, requestHash: input.idempotencyKey, action: 'COMPLAINT_INVESTIGATION_ASSIGNED', reason: input.reason, roles: ['QA_MANAGER','PRODUCTION'], link: '/customer-care/complaints/' + id });
-      return this.detail(id);
+      return this.detail(id, tx);
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
@@ -120,14 +123,14 @@ export class CustomerCareService {
       }
       await tx.auditEntry.create({ data: { actorId: actor.id, entityType: 'CustomerComplaint', entityId: id, action: 'COMPLAINT_DISPOSITION', reason: input.reason, priorState: { status: complaint.status }, currentState: { disposition: input.disposition } } });
       await this.events.publishWorkflow(tx, { id, entityType: 'CustomerComplaint', actorId: actor.id, key: input.idempotencyKey, requestHash: input.idempotencyKey, action: 'COMPLAINT_DISPOSITION', reason: input.reason, roles: ['MARKETING','FINANCE','PRODUCTION','QA_MANAGER'], link: '/customer-care/complaints/' + id });
-      return this.detail(id);
+      return this.detail(id, tx);
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
   async createReturn(input: ReturnCreate, actor: SessionUser) {
     return this.db.client.$transaction(async tx => {
       const duplicate = await tx.returnAuthorization.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
-      if (duplicate) return this.detail(duplicate.complaintId);
+      if (duplicate) return this.detail(duplicate.complaintId, tx);
       const complaintId = input.complaintId;
       await tx.$queryRaw`SELECT id FROM "CustomerComplaint" WHERE id=${complaintId}::uuid FOR UPDATE`;
       const complaint = await tx.customerComplaint.findUnique({ where: { id: complaintId }, include: { shipment: { include: { shipmentItem_shipment: { include: { receipt: { include: { transfer: true } } } } } } } });
@@ -146,7 +149,7 @@ export class CustomerCareService {
       await tx.customerComplaint.update({ where: { id: complaintId }, data: { status: 'RESOLUTION_IN_PROGRESS', version: { increment: 1 } } });
       await tx.auditEntry.create({ data: { actorId: actor.id, entityType: 'ReturnAuthorization', entityId: rma.id, action: 'RMA_CREATED', reason: input.reason, priorState: {}, currentState: { complaintId, status: rma.status, expectedQuantity: input.quantity } } });
       await this.events.publishWorkflow(tx, { id: rma.id, entityType: 'ReturnAuthorization', actorId: actor.id, key: input.idempotencyKey, requestHash: input.idempotencyKey, action: 'RETURN_RECEIVED', reason: input.reason, roles: ['STORE','QA_MANAGER','MARKETING'], link: '/customer-care/complaints/' + complaintId });
-      return this.detail(complaintId);
+      return this.detail(complaintId, tx);
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
@@ -160,7 +163,7 @@ export class CustomerCareService {
       if (rma.finishedLotId) await tx.finishedStockMovement.create({ data: { reference: this.reference('RET', input.idempotencyKey), idempotencyKey: input.idempotencyKey, kind: 'RETURN_RECEIPT', lotId: rma.finishedLotId, quantityDelta: '0', actorId: actor.id, reason: input.reason } });
       await tx.auditEntry.create({ data: { actorId: actor.id, entityType: 'ReturnAuthorization', entityId: id, action: 'RMA_RECEIVED_QUARANTINE', reason: input.reason, priorState: { status: rma.status, receivedQuantity: rma.receivedQuantity.toFixed() }, currentState: { status: 'QUARANTINED', receivedQuantity: input.receivedQuantity, location: input.location } } });
       await this.events.publishWorkflow(tx, { id, entityType: 'ReturnAuthorization', actorId: actor.id, key: input.idempotencyKey, requestHash: input.idempotencyKey, action: 'RETURN_RECEIVED', reason: input.reason, roles: ['QA_MANAGER','MARKETING','FINANCE'], link: '/customer-care/complaints/' + rma.complaintId });
-      return this.detail(rma.complaintId);
+      return this.detail(rma.complaintId, tx);
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
@@ -170,9 +173,11 @@ export class CustomerCareService {
       if (duplicate) return { id: duplicate.id, reference: duplicate.reference };
       const complaintId = input.complaintId;
       const affected: { shipmentId: string; deliveredQuantity: string }[] = [];
+      const batchIds=new Set<string>();
       for (const scope of input.scope) {
-        const shipment = await tx.shipment.findUnique({ where: { id: scope.shipmentId }, include: { shipmentItem_shipment: true } });
+        const shipment = await tx.shipment.findUnique({ where: { id: scope.shipmentId }, include: { shipmentItem_shipment: {include:{receipt:{include:{transfer:{include:{lot:true}}}}}} } });
         if (!shipment) throw new NotFoundException('Affected shipment not found');
+        for(const line of [...shipment.shipmentItem_shipment].sort((a,b)=>a.receipt.transfer.lotId.localeCompare(b.receipt.transfer.lotId))){await tx.$queryRaw`SELECT id FROM "FinishedGoodsLot" WHERE id=${line.receipt.transfer.lotId}::uuid FOR UPDATE`;batchIds.add(line.receipt.transfer.lot.batchId);}
         const delivered = shipment.shipmentItem_shipment.reduce((sum, line) => sum.plus(line.quantity), new D('0'));
         if (new D(scope.deliveredQuantity).gt(delivered)) throw new ConflictException('Recall scope exceeds delivered shipment quantity');
         affected.push({ shipmentId: scope.shipmentId, deliveredQuantity: scope.deliveredQuantity });
@@ -188,6 +193,7 @@ export class CustomerCareService {
           scopeJson: affected,
           scopeSnapshot: affected,
           scopeVersion: 1,
+          containedBatches:{create:[...batchIds].map(batchId=>({batchId}))},
         },
       });
       await tx.recallAffectedShipment.createMany({ data: affected.map(a => ({ recallId: recall.id, shipmentId: a.shipmentId, deliveredQuantity: a.deliveredQuantity })) });
@@ -211,7 +217,12 @@ export class CustomerCareService {
   }
 
   async recoverRecall(id: string, input: RecallRecover, actor: SessionUser) {
+    if(new Set(input.affected.map(v=>v.shipmentId)).size!==input.affected.length)throw new BadRequestException('List each affected shipment once per recovery request');
+    const hash=createHash('sha256').update(JSON.stringify({actor:actor.id,operation:'recall-recovery',id,input})).digest('hex');
     return this.db.client.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('yascai-qms',0))::text`;
+      const prior=await tx.qualityCommand.findUnique({where:{key:input.idempotencyKey}});
+      if(prior){if(prior.hash!==hash)throw new ConflictException('Recovery key has different content or actor');return prior.result;}
       await tx.$queryRaw`SELECT id FROM "RecallCase" WHERE id=${id}::uuid FOR UPDATE`;
       const recall = await tx.recallCase.findUnique({ where: { id }, include: { affected: true } });
       if (!recall || !['APPROVED','ACTIVE'].includes(recall.status)) throw new ConflictException('Approved active recall is required');
@@ -222,11 +233,14 @@ export class CustomerCareService {
         const disposed = affected.dispositionQuantity.plus(item.dispositionQuantity);
         if (recovered.plus(disposed).gt(affected.deliveredQuantity)) throw new ConflictException('Recovered plus disposition cannot exceed delivered quantity');
         if (recovered.plus(disposed).lt(affected.deliveredQuantity) && !item.unrecoveredReason) throw new ConflictException('Unrecovered quantity requires an accepted reason');
+        await tx.auditEntry.create({data:{actorId:actor.id,entityType:'RecallAffectedShipment',entityId:affected.id,action:'RECALL_QUANTITY_RECOVERED',reason:input.reason,priorState:{recoveredQuantity:affected.recoveredQuantity.toFixed(),dispositionQuantity:affected.dispositionQuantity.toFixed(),unrecoveredReason:affected.unrecoveredReason},currentState:{recoveredQuantity:recovered.toFixed(),dispositionQuantity:disposed.toFixed(),unrecoveredReason:item.unrecoveredReason??null}}});
         await tx.recallAffectedShipment.update({ where: { id: affected.id }, data: { recoveredQuantity: recovered, dispositionQuantity: disposed, unrecoveredReason: item.unrecoveredReason } });
       }
-      await tx.recallCase.update({ where: { id }, data: { status: 'ACTIVE' } });
+      const updated=await tx.recallCase.update({ where: { id }, data: { status: 'ACTIVE' } });
       await tx.auditEntry.create({ data: { actorId: actor.id, entityType: 'RecallCase', entityId: id, action: 'RECALL_RECOVERY_RECORDED', reason: input.reason, priorState: { status: recall.status }, currentState: { status: 'ACTIVE', affectedCount: input.affected.length } } });
-      return recall;
+      await this.events.publishWorkflow(tx,{id,entityType:'RecallCase',actorId:actor.id,key:input.idempotencyKey,requestHash:hash,action:'QMS_RECALL_CHANGED',reason:input.reason,roles:['QA_MANAGER','STORE','DISPATCH','MARKETING'],link:'/quality-management'});
+      await tx.qualityCommand.create({data:{key:input.idempotencyKey,hash,result:JSON.parse(JSON.stringify(updated)) as Prisma.InputJsonValue}});
+      return updated;
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
@@ -245,8 +259,8 @@ export class CustomerCareService {
     }, { isolationLevel: 'RepeatableRead', timeout: 15000 });
   }
 
-  async list() {
-    const rows = await this.db.client.customerComplaint.findMany({ include: { customer: true, shipment: true, order: true, batch: true, owner: true, investigations: { include: {} }, returns: true, recalls: true, capas: true }, orderBy: [{ reportedAt: 'desc' }] });
+  async list(client:Pick<Prisma.TransactionClient,'customerComplaint'>=this.db.client) {
+    const rows = await client.customerComplaint.findMany({ include: { customer: true, shipment: true, order: true, batch: true, owner: true, investigations: { include: {} }, returns: true, recalls: true, capas: true }, orderBy: [{ reportedAt: 'desc' }] });
     return rows.map(row => ({
       id: row.id, reference: row.reference, status: row.status, severity: row.severity,
       customer: { id: row.customerId, name: row.customer.name },
@@ -263,9 +277,9 @@ export class CustomerCareService {
     }));
   }
 
-  async detail(id: string) {
-    const row = await this.db.client.customerComplaint.findUnique({ where: { id }, include: { customer: true, shipment: true, order: true, batch: true, owner: true, investigations: true, returns: true, recalls: true, capas: true } });
+  async detail(id: string,client:Pick<Prisma.TransactionClient,'customerComplaint'>=this.db.client) {
+    const row = await client.customerComplaint.findUnique({ where: { id }, include: { customer: true, shipment: true, order: true, batch: true, owner: true, investigations: true, returns: true, recalls: true, capas: true } });
     if (!row) throw new NotFoundException('Complaint not found');
-    return (await this.list()).find(item => item.id === id) ?? row;
+    return (await this.list(client)).find(item => item.id === id) ?? row;
   }
 }

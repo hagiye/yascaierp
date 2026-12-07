@@ -20,6 +20,7 @@ import { DashboardModule } from './dashboard/dashboard.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { AttendanceModule } from './attendance/attendance.controller.js';
 import { CustomerCareModule } from './customer-care/customer-care.module.js';
+import { QmsModule } from './qms/qms.module.js';
 @Controller()
 export class HealthController {
  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
@@ -29,5 +30,5 @@ export class HealthController {
   catch { throw new ServiceUnavailableException({status:'unavailable',database:'down'}); }
  }
 }
-@Module({imports:[AccountingModule,ConfigModule.forRoot({isGlobal:true,validate:validateEnvironment}),DatabaseModule,AuthModule,CatalogModule,OrdersModule,MaterialsModule,ProcurementModule,ManufacturingModule,QualityModule,ReleaseModule,WarehouseModule,ShippingModule,ForecastingModule,DashboardModule,ReportsModule,AttendanceModule,CustomerCareModule],controllers:[HealthController]})
+@Module({imports:[QmsModule,AccountingModule,ConfigModule.forRoot({isGlobal:true,validate:validateEnvironment}),DatabaseModule,AuthModule,CatalogModule,OrdersModule,MaterialsModule,ProcurementModule,ManufacturingModule,QualityModule,ReleaseModule,WarehouseModule,ShippingModule,ForecastingModule,DashboardModule,ReportsModule,AttendanceModule,CustomerCareModule],controllers:[HealthController]})
 export class AppModule {}

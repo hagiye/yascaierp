@@ -38,6 +38,7 @@ function shippingFixture(){
  const early=receipt('00000000-0000-4000-8000-000000000003',10),late=receipt('00000000-0000-4000-8000-000000000004',20),missing=receipt('00000000-0000-4000-8000-000000000005',30);missing.transfer.lot.release.expiresOn=null as never;
  const receipts=[late,early,missing];let movements=0;
  const tx={
+ recallBatch:{count:async()=>0},recallAffectedShipment:{count:async()=>0},
  $queryRaw:async()=>[],outboxEvent:{findUnique:async()=>null},
  salesOrder:{findMany:async()=>[{...order,reference:'DEMO',orderItem_order:[{...item,unit:{code:'kg'}}]}],findUnique:async()=>order},
  customer:{findUniqueOrThrow:async()=>order.customer},

@@ -270,6 +270,8 @@ enum RecallNoticeStatus {
 }
 
 model User {
+  qualityDocuments QualityDocument[]
+  qualityDecisions QualityDecision[]
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_owner")
   returnAuthorizations ReturnAuthorization[] @relation("ReturnAuthorization_actor")
   costingRecords CostRecord[]
@@ -976,6 +978,7 @@ model RawStockMovement {
 }
 
 model ProductionBatch {
+  recallContainments RecallBatch[]
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_batch")
   costingRecords CostRecord[]
   finalProductionRecords FinalProductionRecord[]
@@ -1218,6 +1221,7 @@ model ReworkAuthorization {
 }
 
 model QARelease {
+  certificates QualityDocument[]
   expiresOn DateTime? @db.Date
   specificationVersion Int?
   finalProductionId String? @db.Uuid
@@ -1565,6 +1569,7 @@ model ReturnAuthorization {
 }
 
 model RecallCase {
+  containedBatches RecallBatch[]
   id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt      DateTime      @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime      @updatedAt @db.Timestamptz(6)
@@ -2380,5 +2385,45 @@ model CostRecord {
  @@index([lotId])
  @@index([batchId])
  @@index([sourceLineId])
+}
+
+model QualityDocument {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ kind String
+ code String
+ revision Int
+ body Json
+ createdById String @db.Uuid
+ createdBy User @relation(fields:[createdById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ releaseId String? @unique @db.Uuid
+ release QARelease? @relation(fields:[releaseId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decisions QualityDecision[]
+ @@unique([kind,code,revision])
+}
+model QualityDecision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ documentId String @db.Uuid
+ document QualityDocument @relation(fields:[documentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decision String
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ reason String
+ @@unique([documentId,decision])
+}
+model QualityCommand {
+ key String @id @db.Uuid
+ hash String
+ result Json
+}
+model RecallBatch {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ recallId String @db.Uuid
+ recall RecallCase @relation(fields:[recallId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ batchId String @db.Uuid
+ batch ProductionBatch @relation(fields:[batchId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@unique([recallId,batchId])
+ @@index([batchId])
 }
 

@@ -1,5 +1,42 @@
 # Integrated QMS discovery and gap analysis
 
+## Implementation update — 7 December 2026
+
+The current Quality Management request authorizes this extension of the repository's NestJS/Prisma application. It does not authorize Odoo replacement, production deployment or ISO certification. The older discovery below remains a historical assessment.
+
+The `/quality-management` workspace and `/api/quality-management` API now provide:
+
+| Area | Implemented behavior |
+| --- | --- |
+| Certificates of Analysis | QA-only issuance from an unexpired approved release and its actual reviewed final results. Freeze product/customer/order/lot, quantity/unit, specification revision, measured values, methods, limits, sampling, SOP and calibration references. One immutable certificate per release; withdrawal preserves evidence. View/print the certificate with its current approval/withdrawal/expiry status. |
+| Complaints | Reuse Customer Care intake and Marketing triage. Assigned active QA/Production owners complete their separate investigations; completed findings are immutable. QA records disposition and evidenced customer response/closure. Open CAPAs, recalls, returns and incomplete investigations block closure; a recall/return disposition needs its corresponding resolution record. |
+| CAPA | QA creates a complete root-cause/corrective/preventive plan with owner/deadline. Owner records implementation evidence; an independent QA reviewer verifies effectiveness. Effective actions close; ineffective actions return to OPEN. Implementation and verification evidence is retained in append-only audit and command history. |
+| SOP control | Immutable numbered revisions, draft/demo distinction, separate QA and Production approval, and withdrawal decisions. Demo procedures cannot be approved. New approved revisions supersede older ones; drafts do not silently deactivate the current procedure. An SOP document alone does not authorize live production or replace frozen BOM/QC/template approvals. |
+| Calibration | Immutable instrument-reference/certificate/date/outcome/evidence records with independent QA review. CoA issuance requires approved PASS evidence covering the final measurement's Nairobi calendar date; due day, failure, withdrawal and pending approval block it. Historical calibration and failed evidence remain. |
+| Recall tracing | Trace raw lots forward to batches/finished lots/customer shipments, or batches back to actual issued lots. Initiation freezes a batch trace and affected delivered quantities using Decimal arithmetic, immediately contains unshipped stock, and supports approval, recovery, discrepancies and closure. Optional complaint linkage is checked against the affected customer/batch. Pending/approved/active recall containment blocks backend shipment eligibility, including the existing manual recall path. |
+
+QMS commands validate shared Zod contracts, check server permissions and role/owner authority, serialize changes, bind idempotency keys to actor/content, and commit audit/outbox evidence atomically. ADMIN has read access and no implicit approval authority. Recall initiation locks finished lots in the same order as dispatch before taking its shipment snapshot. Recall and failed-calibration notifications are critical and use the existing durable notification delivery/retry mechanism. No external customer messages are sent.
+
+Migration `202612070001_quality_management` adds `QualityDocument`, `QualityDecision`, `QualityCommand` and `RecallBatch`, with foreign keys, uniqueness and immutable evidence triggers. It replaces the old blanket investigation/recall-scope update triggers with controls that preserve assignments and scope while permitting one-way evidenced investigation completion and bounded cumulative recovery. Existing QC/release history and gates remain intact. Complaint responses now read through the active transaction rather than a separate connection before commit.
+
+Current limits: this is a single-entity pilot. Calibration validity is enforced for final measurements at CoA issuance; it is not a new universal instrument gate on every existing incoming/stage QC entry. CoA issuance is an explicit QA action and is not automatically required for every shipment. External laboratory/device connectivity, controlled binary attachment storage, customer/regulatory communications, automatic calibration/CAPA scheduling, training and audit certification are not implemented. Existing return disposition/financial remedy and broader reprocessing genealogy are separate workflows. Actual SOPs, methods, calibration intervals and quality policies require YASCAI QA/Production review.
+
+Verification actually executed on 7 December 2026:
+
+| Command / scope | Actual result |
+| --- | --- |
+| `npm test` | Passed: 68 API tests, 81 web tests and 32 shared tests at that run. |
+| `npm run test -w @yascai/api` after recall regressions were added | Passed: 71 API tests. |
+| Final `tsx --tsconfig tsconfig.test.json --test test/qms.test.ts` | Passed: 14 QMS tests, including duplicate recovery lines, safe replay, actor conflicts, CoA snapshot values, CAPA segregation and recall reconciliation. |
+| Final `npm run test -w @yascai/web -- src/QualityManagement.test.tsx --maxWorkers=1` | Passed: 3 QMS page tests after final UI changes. Earlier focused purchasing/shipping/QMS run passed 20 tests. |
+| Final `npm run typecheck`, `npm run build`, `npm run lint` | Passed. Web build emitted dependency annotation and bundle-size warnings. |
+| `npm run db:validate` and `git diff --check` | Passed. |
+| `npm run test:db` | Failed before migrations or HTTP fixtures: `ECONNREFUSED 127.0.0.1:55432`. New migration application, SQL trigger execution, database-backed HTTP and concurrency behavior remain unverified. |
+
+The original recovery endpoint now shares quality-command idempotency, rejects duplicate shipment lines, records prior/current recovery quantities and emits durable recall notifications. Its repeated-request regression passed. No migration was applied, production deployment performed, or commit created by this QMS task. QA/Production business review and a successful isolated PostgreSQL integration run remain required before accepting the pilot for live use.
+
+## Historical discovery — 30 November 2026
+
 Inspection date: 30 November 2026. Scope: the attached COMPLETE INTEGRATED QMS request, repository discovery only. No application changes, migrations, installation or deployment were performed for this assessment.
 
 ## Repository and architecture finding

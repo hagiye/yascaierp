@@ -1,4 +1,5 @@
 import { verifyAccountingHttp } from './accounting-http.js';
+import { verifyQmsHttp } from './qms-http.js';
 import { test } from 'node:test';
 import { readdirSync } from 'node:fs';
 import { verifyAuthHttp } from './auth-http.js';
@@ -62,6 +63,7 @@ test('empty database migration and relational integrity (DEMO/UNAPPROVED fixture
       cli(['migrate', 'diff', '--from-config-datasource', '--to-schema', 'prisma/schema.prisma', '--exit-code']);
     });
     prisma = new PrismaClient({ adapter: new PrismaPg({ options:'-c timezone=UTC',connectionString: testUrl.toString() }) });
+    await t.test('controlled quality evidence, independent approvals and CAPA closure HTTP gates',async()=>{await verifyQmsHttp(testUrl.toString(),prisma!);});
     await t.test('Prisma sessions preserve UTC instants independently of database timezone',async()=>{
       const zone=await prisma!.$queryRaw<{TimeZone:string}[]>`SHOW TIME ZONE`;
       assert.equal(zone[0]!.TimeZone,'UTC');

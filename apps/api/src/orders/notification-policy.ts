@@ -3,6 +3,9 @@ export type Department='MARKETING'|'PRODUCTION'|'STORE'|'PROCUREMENT'|'FINANCE'|
 type Policy={roles:Role[];permissions:Permission[];department:Department;priority:'NORMAL'|'HIGH'|'CRITICAL';acknowledgeHours:number|null;escalateTo:Role[]};
 const group=<const T extends readonly string[]>(names:T,department:Department,roles:Role[],permissions:Permission[],priority:Policy['priority']='NORMAL',hours:number|null=null):Record<T[number],Policy>=>Object.fromEntries(names.map(name=>[name,{roles,permissions,department,priority,acknowledgeHours:hours,escalateTo:hours?['GENERAL_MANAGER']:[]}])) as Record<T[number],Policy>;
 export const notificationPolicies={
+ ...group(['QMS_CHANGED'],'QA',['QA_MANAGER','PRODUCTION','QC_TECHNICIAN'],['qms.read'],'HIGH',24),
+ ...group(['QMS_RECALL_CHANGED'],'QA',['QA_MANAGER','PRODUCTION','GENERAL_MANAGER','STORE','DISPATCH','MARKETING'],['qms.read'],'CRITICAL',4),
+ ...group(['QMS_CALIBRATION_FAILED'],'QA',['QA_MANAGER','PRODUCTION','QC_TECHNICIAN'],['qms.read'],'CRITICAL',4),
  ...group(['CUSTOMER_COMPLAINT_CREATED','COMPLAINT_INVESTIGATION_ASSIGNED'],'CUSTOMER_CARE',['MARKETING','QA_MANAGER','PRODUCTION'],['customer-care.read'],'CRITICAL',4),
  ...group(['COMPLAINT_CRITICAL_ESCALATED'],'CUSTOMER_CARE',['GENERAL_MANAGER','QA_MANAGER','PRODUCTION','MARKETING'],['customer-care.read'],'CRITICAL',2),
  ...group(['COMPLAINT_DISPOSITION'],'CUSTOMER_CARE',['MARKETING','FINANCE','PRODUCTION','QA_MANAGER'],['customer-care.read'],'HIGH',24),

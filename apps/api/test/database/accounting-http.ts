@@ -44,8 +44,10 @@ export async function verifyAccountingHttp(databaseUrl:string,prisma:PrismaClien
   await post({action:'reconcile',statementId:restBank.body.id,paymentId:rest.body.id,reason}).expect(201);
   assert.equal((await get()).body.documents[0].settlement,'PAID');
   const bill=await post({action:'document',reference:'DEMO-BILL',externalReference:'SUP-1',supplierId:supplier.id,kind:'BILL',date:'2026-01-01',dueDate:'2026-02-01',reason,lines:[{description:'DEMO expense',accountCode:'EXP',amount:'20',taxAmount:'0'}]}).expect(201);
-  await post({action:'post',id:bill.body.id,controlAccount:'AP',reason}).expect(201);
-  const entry=await prisma.ledgerEntry.findUniqueOrThrow({where:{sourceType_sourceId:{sourceType:'DOCUMENT',sourceId:bill.body.id}}});
+  await post({action:'post',id:bill.body.id,controlAccount:'AP',reason}).expect(409);
+  await post({action:'cancel',id:bill.body.id,reason}).expect(201);
+  const journal=await post({action:'journal',reference:'DEMO-REVERSIBLE',date:'2026-01-01',reason,lines:[{accountCode:'EXP',debit:'20',credit:'0'},{accountCode:'BANK',debit:'0',credit:'20'}]}).expect(201);
+  const entry=await prisma.ledgerEntry.findUniqueOrThrow({where:{id:journal.body.id}});
   await post({action:'reverse',id:entry.id,date:'2026-01-02',reason}).expect(201);
   await post({action:'reverse',id:entry.id,date:'2026-01-02',reason}).expect(409);
   await assert.rejects(()=>prisma.ledgerEntry.delete({where:{id:entry.id}}));

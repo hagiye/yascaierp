@@ -44,6 +44,15 @@ function controlledLot(physicalOutcome:'PENDING'|'PASS'|'FAIL'='PENDING'):Incomi
  const l=lot();l.incomingWorkflowVersion=1;l.acceptedQuantity='0';l.rejectedQuantity='0';
  l.inspectionTasks=[{id:id(30),kind:'PHYSICAL',outcome:physicalOutcome,location:physicalOutcome==='PENDING'?null:'DEMO quarantine',reason:physicalOutcome==='PENDING'?null:'DEMO/UNAPPROVED',evidence:null,completedAt:physicalOutcome==='PENDING'?null:'2026-11-27T00:00:00.000Z',completedById:physicalOutcome==='PENDING'?null:id(31),completedBy:physicalOutcome==='PENDING'?null:'Store'},{id:id(32),kind:'LABORATORY',outcome:'PENDING',location:null,reason:null,evidence:null,completedAt:null,completedById:null,completedBy:null}];return l;
 }
+it('Procurement records supplier acknowledgement against an authorized purchase order',async()=>{
+ const p=purchase();p.status='APPROVED';p.purchaseReference='DEMO-PO';api.getPurchase.mockResolvedValue(p);
+ const acknowledged=structuredClone(p);acknowledged.acknowledgement={reference:'DEMO-ACK',reason:'DEMO/UNAPPROVED terms confirmed',acknowledgedAt:'2026-12-01T08:00:00.000Z',acknowledgedBy:'DEMO buyer'};
+ api.acknowledgePurchase.mockResolvedValue(acknowledged);show('/procurement/requests/'+id(4),['PROCUREMENT']);
+ await screen.findByLabelText('Supplier acknowledgement reference');fill('Supplier acknowledgement reference','DEMO-ACK');fill('Acknowledgement reason / terms confirmation','DEMO/UNAPPROVED terms confirmed');
+ await userEvent.click(screen.getByRole('button',{name:'Record supplier acknowledgement'}));
+ await waitFor(()=>expect(api.acknowledgePurchase).toHaveBeenCalledWith(id(4),expect.objectContaining({acknowledgementReference:'DEMO-ACK',reason:'DEMO/UNAPPROVED terms confirmed'}),'a'.repeat(64)));
+ expect(await screen.findByText(/Supplier acknowledgement: DEMO-ACK/)).toBeTruthy();expect(screen.queryByRole('button',{name:'Record supplier acknowledgement'})).toBeNull();
+});
 it('Store records the separate physical form and laboratory entry stays locked while pending',async()=>{
  api.getIncomingLot.mockResolvedValue(controlledLot());api.recordIncomingPhysical.mockResolvedValue(controlledLot('PASS'));show('/incoming-qc/lots/'+id(9),['STORE']);
  await screen.findByLabelText('Restricted inspection location');fill('Restricted inspection location','DEMO quarantine');fill('Physical inspection evidence reference','DEMO evidence');fill('Physical inspection notes','DEMO/UNAPPROVED');

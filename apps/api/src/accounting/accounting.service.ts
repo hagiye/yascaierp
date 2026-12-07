@@ -64,10 +64,11 @@ export class AccountingService {
       const poLine=purchase.purchaseRequestLine_request.find(pl=>pl.id===l.purchaseLineId);if(!poLine)throw new BadRequestException('Bill line does not belong to the purchase order');
       if(!D(l.unitPrice).eq(poLine.estimatedUnitCost))throw new BadRequestException('Supplier bill unit price does not match the purchase order');
       const billAmount=D(l.quantity).mul(l.unitPrice);if(!D(l.amount).eq(billAmount))throw new BadRequestException('Supplier bill line amount does not equal quantity times PO unit price');
-      const received=poLine.goodsReceiptLine_purchaseLine.reduce((n,r)=>n.plus(r.quantity.toFixed()),D(0));
+      const received=poLine.goodsReceiptLine_purchaseLine.filter(r=>r.receipt.receivedAt.toISOString().slice(0,10)<=c.date).reduce((n,r)=>n.plus(r.quantity.toFixed()),D(0));
       const alreadyBilled=D(prior.get(poLine.id)??0);
       if(alreadyBilled.plus(l.quantity).gt(received))throw new ConflictException('Supplier bill quantity exceeds matched goods receipt quantity');
       if(alreadyBilled.plus(l.quantity).gt(poLine.quantity))throw new ConflictException('Supplier bill quantity exceeds the purchase order line');
+      prior.set(poLine.id,alreadyBilled.plus(l.quantity).toString());
       const receiptDates=poLine.goodsReceiptLine_purchaseLine.map(r=>r.receipt.receivedAt.toISOString().slice(0,10));
       if(receiptDates.length&&c.date<receiptDates.sort()[0]!)throw new BadRequestException('Supplier bill cannot precede the earliest goods receipt');
      }
@@ -92,7 +93,7 @@ export class AccountingService {
   }
   if(c.action==='payment'){
    const d=await tx.accountingDocument.findUnique({where:{id:c.documentId},include:{payments:true}});if(!d||d.status!=='POSTED')throw new ConflictException('Posted document required');if(c.date<d.date)throw new BadRequestException('Payment cannot precede document');
-   if(d.kind==='BILL'&&!d.purchaseMatched)throw new ConflictException('Unmatched supplier bill cannot be paid');if(c.date<d.date)throw new BadRequestException('Payment cannot precede document');
+   if(d.kind==='BILL'&&!d.purchaseMatched)throw new ConflictException('Unmatched supplier bill cannot be paid');
    const paid=d.payments.reduce((a,p)=>a.plus(p.amount),D(0));paymentLimit(exact(c.amount,s.precision).toString(),d.total.minus(paid).toString());
    await this.account(tx,c.bankAccount,['BANK']);await this.account(tx,c.clearingAccount,['CLEARING']);
    const original=await tx.ledgerEntry.findUniqueOrThrow({where:{sourceType_sourceId:{sourceType:'DOCUMENT',sourceId:d.id}},include:{lines:{include:{account:true}}}});

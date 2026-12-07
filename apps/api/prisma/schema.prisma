@@ -270,6 +270,8 @@ enum RecallNoticeStatus {
 }
 
 model User {
+  warehouseCounts WarehouseCycleCount[]
+  warehouseDecisions WarehouseCountDecision[]
   qualityDocuments QualityDocument[]
   qualityDecisions QualityDecision[]
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_owner")
@@ -874,6 +876,8 @@ model GoodsReceiptLine {
 }
 
 model RawMaterialLot {
+  binAssignment RawLotBin?
+  cycleCounts WarehouseCycleCount[]
   costingRecords CostRecord[]
   incomingWorkflowVersion Int @default(0)
   acceptedQuantity Decimal? @db.Decimal(20, 6)
@@ -978,6 +982,7 @@ model RawStockMovement {
 }
 
 model ProductionBatch {
+  packaging BatchPackaging?
   recallContainments RecallBatch[]
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_batch")
   costingRecords CostRecord[]
@@ -1320,6 +1325,8 @@ model PreDeliveryTransfer {
 }
 
 model PreDeliveryReceipt {
+  unitLabels StockUnitLabel[]
+  cycleCounts WarehouseCycleCount[]
   id                            String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                     DateTime                @default(now()) @db.Timestamptz(6)
   reference                     String                  @unique
@@ -1368,6 +1375,7 @@ model Shipment {
 }
 
 model ShipmentItem {
+  unitLabels StockUnitLabel[]
   returnLine ShipmentReturnLine?
   id                                 String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                          DateTime                @default(now()) @db.Timestamptz(6)
@@ -2309,6 +2317,7 @@ model AccountingDocument {
   @@unique([supplierId, externalReference])
 }
 model LedgerEntry {
+  warehouseDecision WarehouseCountDecision?
   costingRecords CostRecord[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique
@@ -2425,5 +2434,99 @@ model RecallBatch {
  batch ProductionBatch @relation(fields:[batchId],references:[id],onDelete:Restrict,onUpdate:Restrict)
  @@unique([recallId,batchId])
  @@index([batchId])
+}
+
+model WarehouseBin {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ code String @unique
+ name String
+ area String
+ barcode String @unique
+ active Boolean @default(true)
+ rawLots RawLotBin[]
+ labels StockUnitLabel[]
+ counts WarehouseCycleCount[]
+}
+model RawLotBin {
+ rawLotId String @id @db.Uuid
+ rawLot RawMaterialLot @relation(fields:[rawLotId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ binId String @db.Uuid
+ bin WarehouseBin @relation(fields:[binId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@index([binId])
+}
+model BatchPackaging {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ batchId String @unique @db.Uuid
+ batch ProductionBatch @relation(fields:[batchId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ unitCount Int
+ quantityPerUnit Decimal @db.Decimal(20,6)
+ labels StockUnitLabel[]
+}
+model StockUnitLabel {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ barcode String @unique
+ sequence Int
+ packId String @db.Uuid
+ pack BatchPackaging @relation(fields:[packId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ receiptId String @db.Uuid
+ receipt PreDeliveryReceipt @relation(fields:[receiptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ quantity Decimal @db.Decimal(20,6)
+ binId String? @db.Uuid
+ bin WarehouseBin? @relation(fields:[binId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ status String @default("AVAILABLE")
+ shipmentItemId String? @db.Uuid
+ shipmentItem ShipmentItem? @relation(fields:[shipmentItemId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@unique([packId,sequence])
+ @@index([receiptId,status])
+ @@index([binId])
+ @@index([shipmentItemId])
+}
+model WarehouseCycleCount {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ reference String @unique
+ rawLotId String? @db.Uuid
+ rawLot RawMaterialLot? @relation(fields:[rawLotId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ receiptId String? @db.Uuid
+ receipt PreDeliveryReceipt? @relation(fields:[receiptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ binId String @db.Uuid
+ bin WarehouseBin @relation(fields:[binId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ expectedQuantity Decimal @db.Decimal(20,6)
+ countedQuantity Decimal? @db.Decimal(20,6)
+ lotVersion Int
+ scopeSnapshot Json
+ observation Json?
+ status String @default("OPEN")
+ createdById String @db.Uuid
+ createdBy User @relation(fields:[createdById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ reason String
+ decision WarehouseCountDecision?
+ @@index([rawLotId])
+ @@index([receiptId])
+ @@index([binId])
+ @@index([createdById])
+}
+model WarehouseCountDecision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ countId String @unique @db.Uuid
+ count WarehouseCycleCount @relation(fields:[countId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decision String
+ actorId String @db.Uuid
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ reason String
+ quantityDelta Decimal @db.Decimal(20,6)
+ valueDelta Decimal @db.Decimal(24,6)
+ inventoryAccountCode String?
+ journalEntryId String? @unique @db.Uuid
+ journalEntry LedgerEntry? @relation(fields:[journalEntryId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@index([actorId])
+}
+model WarehouseCommand {
+ key String @id @db.Uuid
+ hash String
+ result Json
 }
 

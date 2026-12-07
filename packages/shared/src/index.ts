@@ -27,3 +27,4 @@ export * from './accounting.js';
 export * from './costing.js';
 export * from './customer-care.js';
 export * from './qms.js';
+export * from './warehouse-controls.js';

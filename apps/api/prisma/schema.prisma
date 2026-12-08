@@ -9,6 +9,38 @@ datasource db {
   provider = "postgresql"
 }
 
+enum QuotationStatus {
+  DRAFT
+  SENT
+  APPROVED
+  REJECTED
+  EXPIRED
+  CONVERTED
+}
+
+enum CreditProfileStatus {
+  DRAFT
+  APPROVED
+  SUSPENDED
+  EXPIRED
+}
+
+enum CollectionPromiseStatus {
+  PENDING
+  PARTIAL
+  PAID
+  BREACHED
+  CANCELLED
+}
+
+enum PayrollRunStatus {
+  PREVIEW
+  APPROVED
+  EXPORTED
+  REJECTED
+  CANCELLED
+}
+
 enum EquipmentStatus {
   ACTIVE
   UNDER_MAINTENANCE
@@ -448,6 +480,9 @@ model UnitConversion {
 }
 
 model Customer {
+  quotations Quotation[]
+  creditProfile CustomerCreditProfile?
+  collectionPromises CollectionPromise[]
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_customer")
   recallNotices RecallCustomerNotice[] @relation("RecallCustomerNotice_customer")
   minimumRemainingDays Int @default(0)
@@ -2314,6 +2349,85 @@ model AttendanceImport {
  @@index([actorId,createdAt])
 }
 
+model Quotation {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ idempotencyKey String @unique
+ reference String @unique
+ status QuotationStatus @default(DRAFT)
+ customerId String @db.Uuid
+ customer Customer @relation(fields:[customerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ validUntil String
+ currency String @db.Char(3)
+ subtotal Decimal @db.Decimal(24,6)
+ taxTotal Decimal @default(0) @db.Decimal(24,6)
+ total Decimal @db.Decimal(24,6)
+ lines Json
+ createdById String @db.Uuid
+ approvedById String?
+ approvedAt DateTime? @db.Timestamptz(6)
+ salesOrderId String? @unique @db.Uuid
+ reason String
+ @@index([customerId,status])
+}
+
+model CustomerCreditProfile {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ idempotencyKey String @unique
+ customerId String @unique @db.Uuid
+ customer Customer @relation(fields:[customerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ status CreditProfileStatus @default(DRAFT)
+ creditLimit Decimal @db.Decimal(24,6)
+ currency String @db.Char(3)
+ approvedUntil String
+ approvedById String?
+ approvedAt DateTime? @db.Timestamptz(6)
+ reason String
+}
+
+model CollectionPromise {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ idempotencyKey String @unique
+ reference String @unique
+ documentId String @db.Uuid
+ document AccountingDocument @relation(fields:[documentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ customerId String @db.Uuid
+ customer Customer @relation(fields:[customerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ promisedAmount Decimal @db.Decimal(24,6)
+ promisedAt String
+ status CollectionPromiseStatus @default(PENDING)
+ reason String
+ actorId String @db.Uuid
+ approvedById String?
+ approvedAt DateTime? @db.Timestamptz(6)
+ @@index([documentId,status])
+ @@index([customerId,promisedAt])
+}
+
+model PayrollIntegrationRun {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @db.Timestamptz(6)
+ idempotencyKey String @unique
+ reference String @unique
+ month String
+ status PayrollRunStatus @default(PREVIEW)
+ snapshot Json
+ snapshotHash String
+ employeeCount Int
+ actorId String @db.Uuid
+ approvedById String?
+ approvedAt DateTime? @db.Timestamptz(6)
+ exportedAt DateTime? @db.Timestamptz(6)
+ reason String
+ @@index([month,status])
+}
+
 // Standalone, single-entity accounting. No external ledger connection.
 model AccountingSettings {
   id String @id @default("primary")
@@ -2330,6 +2444,7 @@ model LedgerAccount {
   lines LedgerLine[]
 }
 model AccountingDocument {
+  collectionPromises CollectionPromise[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference String @unique
   kind String

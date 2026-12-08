@@ -29,3 +29,4 @@ export * from './customer-care.js';
 export * from './qms.js';
 export * from './warehouse-controls.js';
 export * from './maintenance.js';
+export * from './sales-hr.js';

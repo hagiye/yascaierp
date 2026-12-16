@@ -1,6 +1,6 @@
 import { BadRequestException,ConflictException,ForbiddenException,Inject,Injectable,NotFoundException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
-import { batchListSchema,batchViewSchema,type BatchAction,type StageCompletion,type SessionUser,type Role } from '@yascai/shared';
+import { batchListSchema,batchViewSchema,type BatchAction,type StageCompletion,type SessionUser,type Role,type TenantScope } from '@yascai/shared';
 import { DatabaseService } from '../database.service.js';
 import { orderRequest,type OrderTx } from '../orders/transaction.js';
 import { OrderNotifications } from '../orders/notifications.js';
@@ -14,13 +14,13 @@ export class ManufacturingService {
   await tx.auditEntry.create({data:{actorId:actor.id,entityType:'ProductionBatch',entityId:id,action,reason:input.reason,priorState:json(prior),currentState:json(current)}});
   await this.events.publishWorkflow(tx,{id,entityType:'ProductionBatch',actorId:actor.id,key:input.idempotencyKey,requestHash:hash,action,reason:input.reason,roles,link:'/manufacturing/batches/'+id});
  }
- async lock(tx:OrderTx,id:string){await tx.$queryRaw`SELECT id FROM "ProductionBatch" WHERE id=${id}::uuid FOR UPDATE`;const b=await tx.productionBatch.findUnique({where:{id},include:{orderItem:{include:{order:true,product:true}},materialAllocation:true}});if(!b?.materialAllocation)throw new NotFoundException('Allocated batch not found');return b;}
- async list(){const rows=await this.db.client.productionBatch.findMany({where:{materialAllocation:{isNot:null}},include:{orderItem:{include:{order:true,product:true}}},orderBy:{createdAt:'desc'}});return batchListSchema.parse(rows.map(b=>({id:b.id,reference:b.reference,status:b.status,orderReference:b.orderItem.order.reference,product:b.orderItem.product.name,initialized:!!b.initializedAt})));}
- async initialize(id:string,input:BatchAction,actor:SessionUser){
+ async lock(tx:OrderTx,id:string,scope:TenantScope){await tx.$queryRaw`SELECT id FROM "ProductionBatch" WHERE id=${id}::uuid AND "companyId"=${scope.companyId}::uuid AND "branchId"=${scope.branchId!}::uuid AND "departmentId"=${scope.departmentId!}::uuid FOR UPDATE`;const b=await tx.productionBatch.findFirst({where:{id,companyId:scope.companyId,branchId:scope.branchId!,departmentId:scope.departmentId!},include:{orderItem:{include:{order:true,product:true}},materialAllocation:true}});if(!b?.materialAllocation)throw new NotFoundException('Allocated batch not found');return b;}
+ async list(scope:TenantScope){const rows=await this.db.client.productionBatch.findMany({where:{materialAllocation:{isNot:null},companyId:scope.companyId,branchId:scope.branchId!,departmentId:scope.departmentId!},include:{orderItem:{include:{order:true,product:true}}},orderBy:{createdAt:'desc'}});return batchListSchema.parse(rows.map(b=>({id:b.id,reference:b.reference,status:b.status,orderReference:b.orderItem.order.reference,product:b.orderItem.product.name,initialized:!!b.initializedAt})));}
+ async initialize(id:string,input:BatchAction,actor:SessionUser,scope:TenantScope){
   await orderRequest(this.db.client,input.idempotencyKey,actor,'BATCH_INITIALIZED',{id,...input},async(tx,hash)=>{
    const allocation=await tx.materialRequest.findUnique({where:{batchId:id}});if(!allocation)throw new NotFoundException('Material allocation required');
    await tx.$queryRaw`SELECT id FROM "MaterialRequest" WHERE id=${allocation.id}::uuid FOR UPDATE`;
-   const b=await this.lock(tx,id);if(!['ACCEPTED','IN_PRODUCTION','PARTIALLY_SHIPPED'].includes(b.orderItem.order.status)||b.initializedAt||b.status!=='PLANNED'||await tx.batchStage.count({where:{batchId:id}}))throw new ConflictException('Batch execution already initialized');
+   const b=await this.lock(tx,id,scope);if(!['ACCEPTED','IN_PRODUCTION','PARTIALLY_SHIPPED'].includes(b.orderItem.order.status)||b.initializedAt||b.status!=='PLANNED'||await tx.batchStage.count({where:{batchId:id}}))throw new ConflictException('Batch execution already initialized');
    if(!await materialState(tx,id).then(s=>s.ready))throw new ConflictException('All frozen material demand must be issued from reviewed incoming-QC-passed lots');
    const snapshot=b.templateSnapshot as {finalSpecification?:{id?:string}};const finalId=snapshot.finalSpecification?.id;
    if(!finalId)throw new ConflictException('Frozen final specification is missing');
@@ -33,20 +33,20 @@ export class ManufacturingService {
    await freeze('FINAL',null,final);
    await tx.productionBatch.update({where:{id},data:{initializedAt:new Date(),status:'IN_PROGRESS',version:{increment:1}}});
    await this.evidence(tx,id,actor,input,hash,'BATCH_INITIALIZED',{status:b.status},{status:'IN_PROGRESS',templateId:template.id,templateVersion:template.version,finalSpecificationId:finalId});return id;
-  });return this.detail(id);
+  });return this.detail(id,undefined,scope);
  }
- async start(id:string,stageId:string,input:BatchAction,actor:SessionUser){
+ async start(id:string,stageId:string,input:BatchAction,actor:SessionUser,scope:TenantScope){
   await orderRequest(this.db.client,input.idempotencyKey,actor,'STAGE_STARTED',{id,stageId,...input},async(tx,hash)=>{
-   const b=await this.lock(tx,id);const s=await tx.batchStage.findFirst({where:{id:stageId,batchId:id}});
+   const b=await this.lock(tx,id,scope);const s=await tx.batchStage.findFirst({where:{id:stageId,batchId:id}});
    if(!b.initializedAt||b.status!=='IN_PROGRESS'||!s||s.status!=='WAITING'||!await priorStagesPassed(tx,id,s.sequence)||(await unresolved(tx,id)).length)throw new ConflictException('Start blocked: prior stages require an authorized pass and batch must have no open hold');
    if(!actor.roles.includes(s.requiredRole))throw new ForbiddenException('The frozen stage operator role is required');
    await tx.batchStage.update({where:{id:stageId},data:{status:'IN_PROGRESS',startedAt:new Date(),version:{increment:1}}});await tx.productionBatch.update({where:{id},data:{version:{increment:1}}});
    await this.evidence(tx,id,actor,input,hash,'STAGE_STARTED',{stageId,status:s.status},{stageId,status:'IN_PROGRESS'});return id;
-  });return this.detail(id);
+  });return this.detail(id,undefined,scope);
  }
- async complete(id:string,stageId:string,input:StageCompletion,actor:SessionUser){
+ async complete(id:string,stageId:string,input:StageCompletion,actor:SessionUser,scope:TenantScope){
   await orderRequest(this.db.client,input.idempotencyKey,actor,'STAGE_SUBMITTED',{id,stageId,...input},async(tx,hash)=>{
-   const b=await this.lock(tx,id);const s=await tx.batchStage.findFirst({where:{id:stageId,batchId:id},include:{frozenQCCheck_stage:true}});
+   const b=await this.lock(tx,id,scope);const s=await tx.batchStage.findFirst({where:{id:stageId,batchId:id},include:{frozenQCCheck_stage:true}});
    if(b.status!=='IN_PROGRESS'||!s||s.status!=='IN_PROGRESS'||!s.startedAt||!await priorStagesPassed(tx,id,s.sequence)||(await unresolved(tx,id)).length)throw new ConflictException('Only the current running stage can be submitted');
    if(!actor.roles.includes(s.requiredRole))throw new ForbiddenException('The frozen stage operator role is required');
    const completedAt=new Date(input.completedAt);if(completedAt<s.startedAt||completedAt>new Date())throw new BadRequestException('Completion time must be between stage start and now');
@@ -54,10 +54,11 @@ export class ManufacturingService {
    const status=s.mandatoryQC||s.frozenQCCheck_stage.some(c=>c.mandatory)?'AWAITING_QC':'PASSED';
    await tx.batchStage.update({where:{id:stageId},data:{status,completedAt,version:{increment:1}}});await tx.productionBatch.update({where:{id},data:{version:{increment:1}}});
    await this.evidence(tx,id,actor,input,hash,'STAGE_SUBMITTED',{stageId,status:s.status},{stageId,status,quantity:input.quantity,deviations:input.deviations});return id;
-  });return this.detail(id);
+  });return this.detail(id,undefined,scope);
  }
- async detail(id:string,transaction?:OrderTx){const read=async(tx:OrderTx)=>{
-  const b=await tx.productionBatch.findUnique({where:{id},include:{orderItem:{include:{order:true,product:true}},unit:true,batchStage_batch:{include:{frozenQCCheck_stage:true,executions:{include:{actor:true},orderBy:{createdAt:'asc'}}},orderBy:{sequence:'asc'}}}});if(!b)throw new NotFoundException('Batch not found');
+ async detail(id:string,transaction?:OrderTx,scope?:TenantScope){const read=async(tx:OrderTx)=>{
+  const scopeWhere=scope?{companyId:scope.companyId,branchId:scope.branchId!,departmentId:scope.departmentId!}:{};
+  const b=await tx.productionBatch.findFirst({where:{id,...scopeWhere},include:{orderItem:{include:{order:true,product:true}},unit:true,batchStage_batch:{include:{frozenQCCheck_stage:true,executions:{include:{actor:true},orderBy:{createdAt:'asc'}}},orderBy:{sequence:'asc'}}}});if(!b)throw new NotFoundException('Batch not found');
   const m=await materialState(tx,id);const held=(await unresolved(tx,id)).length>0;const stages=[];
   for(const s of b.batchStage_batch){const lockReason=b.status!=='IN_PROGRESS'?'Batch is '+b.status:held?'A blocking nonconformity is unresolved':!await priorStagesPassed(tx,id,s.sequence)?'Previous stages require complete authorized QC passes':s.status!=='WAITING'?'Stage is '+s.status:null;
    stages.push({id:s.id,sequence:s.sequence,name:s.name,instructions:s.instructions,mandatoryQC:s.mandatoryQC,requiredRole:s.requiredRole,status:s.status,startedAt:s.startedAt?.toISOString()??null,completedAt:s.completedAt?.toISOString()??null,startAllowed:lockReason===null,lockReason,checks:s.frozenQCCheck_stage.map(c=>({...checkView(c),sourceCheckId:c.sourceCheckId,specificationVersion:c.specificationVersion})),executions:s.executions.map(e=>({id:e.id,actor:e.actor.displayName,operator:e.operator,quantity:e.quantity.toFixed(),completedAt:e.completedAt.toISOString(),measurements:e.measurements,deviations:e.deviations,reason:e.reason,kind:e.kind}))});

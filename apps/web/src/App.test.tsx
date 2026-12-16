@@ -8,7 +8,7 @@ import { permissionsForRoles, navigationModules, type Role, type Session } from 
 import { App } from './App';
 const mocks=vi.hoisted(()=>({getSession:vi.fn(),login:vi.fn(),logout:vi.fn(),getWorkspace:vi.fn()}));
 vi.mock('./api',()=>({...mocks,getHealth:async()=>({status:'ok',service:'yascai-api'}),getReadiness:async()=>({status:'ready',database:'up'})}));
-function session(role:Role='ADMIN'):Session{return {user:{id:'11111111-1111-4111-8111-111111111111',email:'demo@example.invalid',displayName:'DEMO/UNAPPROVED '+role,developmentOnly:true,roles:[role],permissions:permissionsForRoles([role])},csrfToken:'a'.repeat(64),expiresAt:'2030-01-01T00:00:00.000Z'};}
+function session(role:Role='ADMIN'):Session{return {user:{id:'11111111-1111-4111-8111-111111111111',email:'demo@example.invalid',displayName:'DEMO/UNAPPROVED '+role,developmentOnly:true,roles:[role],permissions:permissionsForRoles([role])},memberships:[],activeScope:null,csrfToken:'a'.repeat(64),expiresAt:'2030-01-01T00:00:00.000Z'};}
 function show(path='/'){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><App/></MemoryRouter></QueryClientProvider>);return client;}
 beforeEach(()=>{vi.resetAllMocks();mocks.getSession.mockResolvedValue(session());mocks.getWorkspace.mockResolvedValue({modules:navigationModules});mocks.logout.mockResolvedValue(undefined);});
 vi.mock('./procurement-api',()=>({getPurchases:async()=>[],getIncomingSpecifications:async()=>[]}));

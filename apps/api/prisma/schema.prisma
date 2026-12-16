@@ -338,7 +338,106 @@ enum RecallNoticeStatus {
   UNRESPONSIVE
 }
 
+model Company {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  code      String   @unique
+  name      String
+  active    Boolean  @default(true)
+  branches  Branch[]
+  departments Department[]
+  memberships CompanyMembership[]
+  customers Customer[] @relation("Customer_scope_company")
+  salesOrders SalesOrder[] @relation("SalesOrder_scope_company")
+  contracts ContractReference[] @relation("ContractReference_scope_company")
+  rawLots RawMaterialLot[] @relation("RawMaterialLot_scope_company")
+  productionBatches ProductionBatch[] @relation("ProductionBatch_scope_company")
+  finishedLots FinishedGoodsLot[] @relation("FinishedGoodsLot_scope_company")
+  shipments Shipment[] @relation("Shipment_scope_company")
+  materialRequests MaterialRequest[] @relation("MaterialRequest_scope_company")
+  purchaseRequests PurchaseRequest[] @relation("PurchaseRequest_scope_company")
+  preDeliveryTransfers PreDeliveryTransfer[] @relation("PreDeliveryTransfer_scope_company")
+}
+
+model Branch {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  companyId String   @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code      String
+  name      String
+  active    Boolean  @default(true)
+  departments Department[]
+  memberships CompanyMembership[]
+  customers Customer[] @relation("Customer_scope_branch")
+  salesOrders SalesOrder[] @relation("SalesOrder_scope_branch")
+  contracts ContractReference[] @relation("ContractReference_scope_branch")
+  rawLots RawMaterialLot[] @relation("RawMaterialLot_scope_branch")
+  productionBatches ProductionBatch[] @relation("ProductionBatch_scope_branch")
+  finishedLots FinishedGoodsLot[] @relation("FinishedGoodsLot_scope_branch")
+  shipments Shipment[] @relation("Shipment_scope_branch")
+  materialRequests MaterialRequest[] @relation("MaterialRequest_scope_branch")
+  purchaseRequests PurchaseRequest[] @relation("PurchaseRequest_scope_branch")
+  preDeliveryTransfers PreDeliveryTransfer[] @relation("PreDeliveryTransfer_scope_branch")
+
+  @@unique([companyId, code])
+  @@index([companyId, active])
+}
+
+model Department {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  companyId String   @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId  String?  @db.Uuid
+  branch    Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  code      String
+  name      String
+  active    Boolean  @default(true)
+  memberships CompanyMembership[]
+  customers Customer[] @relation("Customer_scope_department")
+  salesOrders SalesOrder[] @relation("SalesOrder_scope_department")
+  contracts ContractReference[] @relation("ContractReference_scope_department")
+  rawLots RawMaterialLot[] @relation("RawMaterialLot_scope_department")
+  productionBatches ProductionBatch[] @relation("ProductionBatch_scope_department")
+  finishedLots FinishedGoodsLot[] @relation("FinishedGoodsLot_scope_department")
+  shipments Shipment[] @relation("Shipment_scope_department")
+  materialRequests MaterialRequest[] @relation("MaterialRequest_scope_department")
+  purchaseRequests PurchaseRequest[] @relation("PurchaseRequest_scope_department")
+  preDeliveryTransfers PreDeliveryTransfer[] @relation("PreDeliveryTransfer_scope_department")
+
+  @@unique([companyId, code])
+  @@index([companyId, active])
+  @@index([branchId, active])
+}
+
+model CompanyMembership {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt    DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(6)
+  userId       String      @db.Uuid
+  user         User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  companyId    String      @db.Uuid
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId     String?     @db.Uuid
+  branch       Branch?     @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String?     @db.Uuid
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  active       Boolean     @default(true)
+  revokedAt    DateTime?   @db.Timestamptz(6)
+
+  @@unique([userId, companyId, branchId, departmentId])
+  @@index([userId, active, revokedAt])
+  @@index([companyId, active])
+  @@index([branchId, active])
+  @@index([departmentId, active])
+}
+
 model User {
+  companyMemberships CompanyMembership[]
   warehouseCounts WarehouseCycleCount[]
   warehouseDecisions WarehouseCountDecision[]
   qualityDocuments QualityDocument[]
@@ -480,6 +579,12 @@ model UnitConversion {
 }
 
 model Customer {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("Customer_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("Customer_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("Customer_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   quotations Quotation[]
   creditProfile CustomerCreditProfile?
   collectionPromises CollectionPromise[]
@@ -495,9 +600,16 @@ model Customer {
   active                     Boolean             @default(true)
   contractReference_customer ContractReference[] @relation("ContractReference_customer")
   salesOrder_customer        SalesOrder[]        @relation("SalesOrder_customer")
+  @@index([companyId, branchId, departmentId])
 }
 
 model ContractReference {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("ContractReference_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("ContractReference_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("ContractReference_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   forecasts CustomerForecast[]
   approvalEvidence    String?
   id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -514,6 +626,7 @@ model ContractReference {
   @@unique([customerId, reference])
   @@index([customerId])
   @@index([approvedById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model Product {
@@ -583,6 +696,12 @@ model Supplier {
 }
 
 model SalesOrder {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("SalesOrder_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("SalesOrder_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("SalesOrder_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_order")
   accountingDocuments AccountingDocument[]
   fulfillmentEvents OrderFulfillmentEvent[]
@@ -610,6 +729,7 @@ model SalesOrder {
   @@index([customerId])
   @@index([contractId])
   @@index([createdById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model OrderItem {
@@ -794,6 +914,12 @@ model QCCheckDefinition {
 }
 
 model MaterialRequest {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("MaterialRequest_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("MaterialRequest_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("MaterialRequest_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sourceItemId                String?               @unique @db.Uuid
   sourceItem                  OrderItem?            @relation("MaterialRequest_sourceItem", fields: [sourceItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   batchId                     String?               @unique @db.Uuid
@@ -811,6 +937,7 @@ model MaterialRequest {
 
   @@index([orderId])
   @@index([createdById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model MaterialRequestLine {
@@ -841,6 +968,12 @@ model MaterialRequestLine {
 }
 
 model PurchaseRequest {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("PurchaseRequest_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("PurchaseRequest_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("PurchaseRequest_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   accountingDocuments AccountingDocument[]
   workflowManaged Boolean @default(false)
   version Int @default(0)
@@ -869,6 +1002,7 @@ model PurchaseRequest {
 
   @@index([supplierId])
   @@index([createdById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model PurchaseRequestLine {
@@ -948,6 +1082,12 @@ model GoodsReceiptLine {
 }
 
 model RawMaterialLot {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("RawMaterialLot_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("RawMaterialLot_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("RawMaterialLot_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   binAssignment RawLotBin?
   cycleCounts WarehouseCycleCount[]
   costingRecords CostRecord[]
@@ -980,6 +1120,7 @@ model RawMaterialLot {
   @@index([receiptLineId])
   @@index([materialId])
   @@index([unitId])
+  @@index([companyId, branchId, departmentId])
 }
 
 model IncomingInspectionTask {
@@ -1054,6 +1195,12 @@ model RawStockMovement {
 }
 
 model ProductionBatch {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("ProductionBatch_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("ProductionBatch_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("ProductionBatch_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   packaging BatchPackaging?
   recallContainments RecallBatch[]
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_batch")
@@ -1096,6 +1243,7 @@ model ProductionBatch {
   @@index([templateId])
   @@index([unitId])
   @@index([createdById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model BatchStage {
@@ -1356,6 +1504,12 @@ model FinalProductionRecord {
 }
 
 model FinishedGoodsLot {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("FinishedGoodsLot_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("FinishedGoodsLot_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("FinishedGoodsLot_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   returnAuthorizations ReturnAuthorization[] @relation("ReturnAuthorization_lot")
   id                        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                 DateTime                @default(now()) @db.Timestamptz(6)
@@ -1376,9 +1530,16 @@ model FinishedGoodsLot {
   @@index([batchId])
   @@index([releaseId])
   @@index([unitId])
+  @@index([companyId, branchId, departmentId])
 }
 
 model PreDeliveryTransfer {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("PreDeliveryTransfer_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("PreDeliveryTransfer_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("PreDeliveryTransfer_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   workflowManaged Boolean @default(false)
   id                          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt                   DateTime             @default(now()) @db.Timestamptz(6)
@@ -1394,6 +1555,7 @@ model PreDeliveryTransfer {
 
   @@index([lotId])
   @@index([requestedById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model PreDeliveryReceipt {
@@ -1419,6 +1581,12 @@ model PreDeliveryReceipt {
 }
 
 model Shipment {
+  companyId String @default("10000000-0000-4000-8000-000000000001") @db.Uuid
+  company Company @relation("Shipment_scope_company", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branchId String @default("10000000-0000-4000-8000-000000000002") @db.Uuid
+  branch Branch @relation("Shipment_scope_branch", fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  departmentId String @default("10000000-0000-4000-8000-000000000003") @db.Uuid
+  department Department @relation("Shipment_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   customerComplaints CustomerComplaint[] @relation("CustomerComplaint_shipment")
   returnAuthorizations ReturnAuthorization[] @relation("ReturnAuthorization_shipment")
   recallAffectedShipments RecallAffectedShipment[] @relation("RecallAffectedShipment_shipment")
@@ -1444,6 +1612,7 @@ model Shipment {
 
   @@index([orderId])
   @@index([createdById])
+  @@index([companyId, branchId, departmentId])
 }
 
 model ShipmentItem {

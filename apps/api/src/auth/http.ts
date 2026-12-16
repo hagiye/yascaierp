@@ -1,7 +1,7 @@
 ﻿import type { IncomingMessage } from 'node:http';
 import type { Session } from '@yascai/shared';
 export type AuthContext = Session & {sessionId:string};
-export type AuthRequest = IncomingMessage & {ip?:string; auth?:AuthContext};
+export type AuthRequest = IncomingMessage & {ip?:string; auth?:AuthContext; requestId?:string};
 export type CookieOptions = {httpOnly:boolean;secure:boolean;sameSite:'strict';path:string;maxAge?:number};
 export interface AuthResponse {
  cookie(name:string,value:string,options:CookieOptions): void;

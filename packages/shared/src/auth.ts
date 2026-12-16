@@ -47,8 +47,26 @@ export const navigationModules: {name:string;path:string;phase:string;permission
  {name:'Equipment Maintenance',path:'/maintenance',phase:'Follow-up',permission:'maintenance.read'},
 ];
 export const loginSchema = z.object({email:z.email().max(254).transform(v=>v.toLowerCase()),password:z.string().min(1).max(128)}).strict();
-export const sessionUserSchema = z.object({id:z.uuid(),email:z.email(),displayName:z.string(),developmentOnly:z.boolean(),roles:z.array(roleSchema),permissions:z.array(permissionSchema)}).strict();
-export const sessionSchema = z.object({user:sessionUserSchema,csrfToken:z.string().regex(/^[a-f0-9]{64}$/),expiresAt:z.iso.datetime()}).strict();
+export const tenantScopeSchema = z.object({
+ companyId:z.uuid(),
+ companyCode:z.string(),
+ companyName:z.string(),
+ branchId:z.uuid().nullable(),
+ branchCode:z.string().nullable(),
+ branchName:z.string().nullable(),
+ departmentId:z.uuid().nullable(),
+ departmentCode:z.string().nullable(),
+ departmentName:z.string().nullable()
+}).strict();
+export type TenantScope = z.infer<typeof tenantScopeSchema>;
+export const sessionUserSchema = z.object({id:z.uuid(),email:z.email(),displayName:z.string(),developmentOnly:z.boolean(),roles:z.array(roleSchema),permissions:z.array(permissionSchema),activeScope:tenantScopeSchema.nullable().optional()}).strict();
+export const sessionSchema = z.object({
+ user:sessionUserSchema,
+ csrfToken:z.string().regex(/^[a-f0-9]{64}$/),
+ expiresAt:z.iso.datetime(),
+ memberships:z.array(tenantScopeSchema).default([]),
+ activeScope:tenantScopeSchema.nullable().default(null)
+}).strict();
 export const workspaceSchema = z.object({modules:z.array(z.object({name:z.string(),path:z.string(),phase:z.string(),permission:permissionSchema}).strict())}).strict();
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 export type Session = z.infer<typeof sessionSchema>;

@@ -17,7 +17,7 @@ export class AuthController {
   return result.session;
  }
  @Get('me') @Authenticated()
- me(@Req() request:AuthRequest){const {user,csrfToken,expiresAt}=request.auth!;return sessionSchema.parse({user,csrfToken,expiresAt});}
+ me(@Req() request:AuthRequest){const {user,csrfToken,expiresAt,memberships,activeScope}=request.auth!;return sessionSchema.parse({user:{...user,activeScope},csrfToken,expiresAt,memberships,activeScope});}
  @Post('logout') @Authenticated() @HttpCode(204)
  async logout(@Req() request:AuthRequest,@Res({passthrough:true}) response:AuthResponse){
   await this.auth.logout(request.auth!); response.clearCookie(this.auth.cookieName,this.auth.cookieOptions);

@@ -70,6 +70,17 @@ Follow [implementation.md](implementation.md) sequentially and [AGENTS.md](AGENT
 
 The initial Prompt 00 repository contained the playbook and documentation; a partial Prompt 01 scaffold was present when this request began. No supplied HTML prototype or Git repository was found. This proposed MVP does not authorize replacement or migration of the existing system. Ashwa Technologies support has three months remaining; prior UAT was signed off and the previous implementation fully paid. Nothing has been deployed to company systems.
 
+## Master prompt discovery
+
+The complete ERP master-prompt assessment is recorded in:
+
+- [Gap matrix](docs/gap-matrix.md)
+- [Architecture](docs/architecture.md)
+- [Module inventory](docs/modules.md)
+- [Assumptions and open decisions](docs/assumptions-and-open-decisions.md)
+- [Test plan](docs/test-plan.md)
+- [Ordered execution backlog](docs/execution-backlog.md)
+
 Prompt 04: open **Products & Specifications** after login. `npm run seed:catalog` adds six DEMO/UNAPPROVED configurations without rotating user passwords. See [product definitions](docs/product-definitions.md), including the required QA/Production review checkpoint. No real recipe or QC limit is approved. Full content authoring uses validated APIs; the UI provides viewers, new product entry, cloning and review actions.
 
 Prompt 06: open **Materials** for accepted-order BOM demand, warehouse availability, shortages, planned batch allocations and Store reservations/issues. See [material workflow and scope](docs/materials.md) and [verification](docs/prompt-06-verification.md). Approved non-demo specifications and reviewed incoming stock are required; demo seeds remain blocked. No procurement spending or production execution is enabled by material allocation.

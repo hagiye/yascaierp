@@ -18,6 +18,16 @@ enum QuotationStatus {
   CONVERTED
 }
 
+enum ContractStatus {
+  DRAFT
+  SENT_FOR_SIGNATURE
+  SIGNED
+  ACTIVE
+  AMENDED
+  EXPIRED
+  TERMINATED
+}
+
 enum CreditProfileStatus {
   DRAFT
   APPROVED
@@ -612,6 +622,18 @@ model ContractReference {
   department Department @relation("ContractReference_scope_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   forecasts CustomerForecast[]
   approvalEvidence    String?
+  idempotencyKey      String?        @unique
+  status              ContractStatus @default(DRAFT)
+  effectiveAt         DateTime?      @db.Timestamptz(6)
+  expiresAt           DateTime?      @db.Timestamptz(6)
+  signedAt            DateTime?      @db.Timestamptz(6)
+  signedDocumentUrl   String?
+  parties             Json?
+  totalCommitment     Decimal?       @db.Decimal(24,6)
+  currency            String?        @db.Char(3)
+  paymentSchedule     Json?
+  version             Int            @default(0)
+  amendments          ContractAmendment[]
   id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt           DateTime     @default(now()) @db.Timestamptz(6)
   reference           String
@@ -2525,6 +2547,11 @@ model Quotation {
  idempotencyKey String @unique
  reference String @unique
  status QuotationStatus @default(DRAFT)
+ version Int @default(0)
+ parentQuotationId String? @db.Uuid
+ parentQuotation Quotation? @relation("Quotation_revision", fields:[parentQuotationId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ revisions Quotation[] @relation("Quotation_revision")
+ contractId String? @db.Uuid
  customerId String @db.Uuid
  customer Customer @relation(fields:[customerId],references:[id],onDelete:Restrict,onUpdate:Restrict)
  validUntil String
@@ -2538,7 +2565,54 @@ model Quotation {
  approvedAt DateTime? @db.Timestamptz(6)
  salesOrderId String? @unique @db.Uuid
  reason String
+ revisionHistory QuotationRevision[]
+ negotiations SalesNegotiation[]
  @@index([customerId,status])
+}
+
+model QuotationRevision {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ quotationId String @db.Uuid
+ quotation Quotation @relation(fields:[quotationId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ version Int
+ idempotencyKey String @unique
+ snapshot Json
+ reason String
+ actorId String @db.Uuid
+ @@unique([quotationId,version])
+ @@index([quotationId,createdAt])
+}
+
+model SalesNegotiation {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ quotationId String @db.Uuid
+ quotation Quotation @relation(fields:[quotationId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ idempotencyKey String @unique
+ type String
+ summary String
+ outcome String
+ nextFollowUpAt DateTime? @db.Timestamptz(6)
+ actorId String @db.Uuid
+ @@index([quotationId,createdAt])
+}
+
+model ContractAmendment {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(6)
+ contractId String @db.Uuid
+ contract ContractReference @relation(fields:[contractId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ amendmentNumber Int
+ idempotencyKey String @unique
+ changes Json
+ reason String
+ actorId String @db.Uuid
+ approvedById String? @db.Uuid
+ approvedAt DateTime? @db.Timestamptz(6)
+ effectiveAt DateTime? @db.Timestamptz(6)
+ @@unique([contractId,amendmentNumber])
+ @@index([contractId,createdAt])
 }
 
 model CustomerCreditProfile {

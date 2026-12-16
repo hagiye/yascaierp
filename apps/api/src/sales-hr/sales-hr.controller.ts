@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { z } from 'zod';
 import {
   creditProfileSchema,
@@ -7,6 +7,11 @@ import {
   payrollRunDecisionSchema,
   quotationCreateSchema,
   quotationDecisionSchema,
+  quotationRevisionSchema,
+  salesNegotiationSchema,
+  contractSignSchema,
+  contractAmendmentSchema,
+  quotationConvertSchema,
 } from '@yascai/shared';
 import { RequirePermissions } from '../auth/access.guard.js';
 import type { AuthRequest } from '../auth/http.js';
@@ -33,6 +38,33 @@ export class SalesHrController {
   @Post('quotations/:id/decision') @RequirePermissions('sales-extension.approve')
   quotationDecision(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
     return this.service.decideQuotation(id, parse(quotationDecisionSchema, body), request.auth!.user);
+  }
+
+  @Post('quotations/:id/revisions') @RequirePermissions('sales-extension.write')
+  reviseQuotation(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
+    return this.service.reviseQuotation(id, parse(quotationRevisionSchema, body), request.auth!.user);
+  }
+
+  @Post('quotations/:id/negotiations') @RequirePermissions('sales-extension.write')
+  recordNegotiation(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
+    return this.service.recordNegotiation(id, parse(salesNegotiationSchema, body), request.auth!.user);
+  }
+
+  @Post('quotations/:id/convert') @RequirePermissions('orders.create')
+  convertQuotation(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
+    const scope = request.auth?.activeScope;
+    if (!scope?.branchId || !scope.departmentId) throw new ForbiddenException('A company, branch and department scope is required');
+    return this.service.convertQuotation(id, parse(quotationConvertSchema, body), request.auth!.user, scope);
+  }
+
+  @Post('contracts/:id/sign') @RequirePermissions('sales-extension.approve')
+  signContract(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
+    return this.service.signContract(id, parse(contractSignSchema, body), request.auth!.user);
+  }
+
+  @Post('contracts/:id/amendments') @RequirePermissions('sales-extension.approve')
+  amendContract(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() request: AuthRequest) {
+    return this.service.amendContract(id, parse(contractAmendmentSchema, body), request.auth!.user);
   }
 
   @Post('credit-profiles') @RequirePermissions('sales-extension.approve')

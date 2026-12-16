@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { quotationCreateSchema, creditProfileSchema, collectionPromiseSchema, payrollRunCreateSchema, permissionsForRoles } from './index.js';
+import { quotationCreateSchema, quotationRevisionSchema, salesNegotiationSchema, contractSignSchema, contractAmendmentSchema, quotationConvertSchema, creditProfileSchema, collectionPromiseSchema, payrollRunCreateSchema, permissionsForRoles } from './index.js';
 
 const id = '11111111-1111-4111-8111-111111111111';
 
@@ -23,6 +23,34 @@ it('validates sales and collection boundaries and rejects empty quotations', () 
   }).success).toBe(true);
   expect(payrollRunCreateSchema.safeParse({
     idempotencyKey: id, month: '2030-01', reason: 'DEMO/UNAPPROVED payroll preview',
+  }).success).toBe(true);
+});
+
+it('validates quotation revision, negotiation, signed contract, amendment and conversion boundaries', () => {
+  expect(quotationRevisionSchema.safeParse({
+    idempotencyKey: id, validUntil: '2030-01-31', currency: 'ETB',
+    lines: [{ productId: id, quantity: '10.000000', unitPrice: '12.500000' }],
+    reason: 'DEMO/UNAPPROVED negotiated revision',
+  }).success).toBe(true);
+  expect(salesNegotiationSchema.safeParse({
+    idempotencyKey: id, type: 'CUSTOMER_MEETING', summary: 'DEMO/UNAPPROVED customer meeting',
+    outcome: 'Customer requested a revised quantity', reason: 'DEMO/UNAPPROVED negotiation evidence',
+  }).success).toBe(true);
+  expect(contractSignSchema.safeParse({
+    idempotencyKey: id, effectiveAt: '2030-01-01', expiresAt: '2030-12-31',
+    signedDocumentUrl: 'https://example.invalid/demo-contract.pdf',
+    parties: [{ name: 'DEMO Customer', role: 'Customer' }, { name: 'YASCAI & Family PLC', role: 'Supplier' }],
+    totalCommitment: '1000.000000', currency: 'ETB', paymentSchedule: [],
+    reason: 'DEMO/UNAPPROVED signed contract approval',
+  }).success).toBe(true);
+  expect(contractAmendmentSchema.safeParse({
+    idempotencyKey: id, changes: { deliveryTerms: 'DEMO amendment' }, effectiveAt: '2030-02-01',
+    reason: 'DEMO/UNAPPROVED contract amendment',
+  }).success).toBe(true);
+  expect(quotationConvertSchema.safeParse({
+    idempotencyKey: id, contractId: id, reference: 'SO-DEMO-1',
+    deliveryDueAt: '2030-02-01T21:00:00Z', requirements: 'DEMO/UNAPPROVED conversion',
+    reason: 'DEMO/UNAPPROVED approved quotation conversion',
   }).success).toBe(true);
 });
 

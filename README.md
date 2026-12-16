@@ -99,6 +99,8 @@ Prompt 11: **Pre-Delivery** provides QA-released transfers, actual Store receipt
 
 Prompt 12: **Shipping** confirms actual receipt allocations, partial/full fulfillment and printable delivery notes. Dispatch requests returns; Store must confirm full physical receipt before stock is restored. See [shipping workflow and required business review](docs/shipping.md) and [verification](docs/prompt-12-verification.md).
 
+Sales & Contracts: **Sales & Payroll** now includes quotation revisions, negotiation records, signed-contract approval, contract amendments and signed approved quotation conversion into confirmed sales orders. See [sales and contracts workflow](docs/sales-contracts.md) and [verification](docs/prompt-sales-contracts-verification.md). All records remain DEMO/UNAPPROVED until YASCAI Sales/Finance review.
+
 Prompt 13: **Forecasting** records immutable reviewed customer estimates, confirmed-order consumption, explainable historical baselines and versioned consolidated demand snapshots. See [forecasting rules](docs/forecasting.md). Forecasts provide no purchasing or production authority.
 
 Prompt 17: **Notification center** now reads persisted recipient-scoped events with server filters, acknowledgement history, normal-priority preferences and overdue escalation. The bell links to this center. Apply the notification migration before starting the API. See [notification policies and worker behavior](docs/notifications.md) and [verification and blockers](docs/prompt-17-verification.md). Report readiness has a producer hook for Prompt 18; no email/SMS or report scheduler is claimed.

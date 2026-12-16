@@ -19,6 +19,26 @@ export function decideQuotation(id: string, input: unknown, csrfToken: string) {
   return json('/api/sales-hr/quotations/' + id + '/decision', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
 }
 
+export function reviseQuotation(id: string, input: unknown, csrfToken: string) {
+  return json('/api/sales-hr/quotations/' + id + '/revisions', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
+}
+
+export function recordNegotiation(id: string, input: unknown, csrfToken: string) {
+  return json('/api/sales-hr/quotations/' + id + '/negotiations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
+}
+
+export function convertQuotation(id: string, input: unknown, csrfToken: string) {
+  return json('/api/sales-hr/quotations/' + id + '/convert', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
+}
+
+export function signContract(id: string, input: unknown, csrfToken: string) {
+  return json('/api/sales-hr/contracts/' + id + '/sign', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
+}
+
+export function amendContract(id: string, input: unknown, csrfToken: string) {
+  return json('/api/sales-hr/contracts/' + id + '/amendments', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
+}
+
 export function approveCredit(input: unknown, csrfToken: string) {
   return json('/api/sales-hr/credit-profiles', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(input) });
 }

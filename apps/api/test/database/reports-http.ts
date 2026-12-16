@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
@@ -17,7 +18,7 @@ export async function verifyReportsHttp(databaseUrl:string,prisma:PrismaClient){
  Module({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,validate:env=>validateEnvironment({...env,NODE_ENV:'test',DATABASE_URL:databaseUrl,WEB_ORIGIN:origin})}),AuthModule,OrdersModule,ReportsModule]})(TestModule);
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try{
-  const actor=async(role:'MARKETING'|'FINANCE'|'QC_TECHNICIAN'|'ADMIN')=>{const user=await prisma.user.create({data:{email:randomUUID()+'@reports-demo.invalid',displayName:'DEMO/UNAPPROVED report '+role,active:true,developmentOnly:true}});await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:user.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:user.id,cookie:'yascai_session='+token,csrf};};
+  const actor=async(role:'MARKETING'|'FINANCE'|'QC_TECHNICIAN'|'ADMIN')=>{const user=await prisma.user.create({data:{email:randomUUID()+'@reports-demo.invalid',displayName:'DEMO/UNAPPROVED report '+role,active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:user.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:user.id,cookie:'yascai_session='+token,csrf};};
   const marketing=await actor('MARKETING'),finance=await actor('FINANCE'),qc=await actor('QC_TECHNICIAN');
   const http=()=>request(app.getHttpServer()),get=(a:typeof marketing,path:string)=>http().get('/api'+path).set('Cookie',a.cookie),post=(a:typeof marketing,path:string,body:object)=>http().post('/api'+path).set('Cookie',a.cookie).set('Origin',origin).set('X-CSRF-Token',a.csrf).send(body);
   await http().get('/api/reports/catalog').expect(401);

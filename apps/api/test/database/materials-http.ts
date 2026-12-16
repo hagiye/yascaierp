@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID,randomBytes } from 'node:crypto';
@@ -19,7 +20,7 @@ export async function verifyMaterialsHttp(databaseUrl:string,p:PrismaClient){
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try{
   const key=()=>randomUUID();const reason='DEMO/UNAPPROVED isolated inventory fixture';
-  async function actor(name:string,role:Role){const u=await p.user.create({data:{email:name+'@materials-demo.invalid',displayName:reason,active:true,developmentOnly:true}});await p.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await p.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:u.id,cookie:'yascai_session='+token,csrf};}
+  async function actor(name:string,role:Role){const u=await p.user.create({data:{email:name+'@materials-demo.invalid',displayName:reason,active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});await p.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await p.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:u.id,cookie:'yascai_session='+token,csrf};}
   const prod=await actor('production','PRODUCTION'),store=await actor('store','STORE'),qa=await actor('qa','QA_MANAGER'),qc=await actor('qc','QC_TECHNICIAN'),marketing=await actor('marketing','MARKETING'),admin=await actor('admin','ADMIN'),procurement=await actor('procurement','PROCUREMENT');
   const http=()=>request(app.getHttpServer());const post=(who:typeof prod,path:string,body:object)=>http().post('/api'+path).set('Cookie',who.cookie).set('Origin',origin).set('X-CSRF-Token',who.csrf).send(body);const get=(who:typeof prod,path:string)=>http().get('/api'+path).set('Cookie',who.cookie);
   const action=()=>({idempotencyKey:key(),reason});

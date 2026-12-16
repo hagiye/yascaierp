@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
@@ -15,7 +16,7 @@ export async function verifyAttendanceHttp(databaseUrl:string,prisma:PrismaClien
  Module({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,validate:env=>validateEnvironment({...env,NODE_ENV:'test',DATABASE_URL:databaseUrl,WEB_ORIGIN:origin})}),AuthModule,AttendanceModule]})(TestModule);
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try{
-  const actor=async(role:'HR'|'SUPERVISOR'|'EMPLOYEE'|'PAYROLL_REVIEWER'|'PRODUCTION')=>{const user=await prisma.user.create({data:{email:randomUUID()+'@attendance-demo.invalid',displayName:'DEMO/UNAPPROVED attendance '+role,active:true,developmentOnly:true}});await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:user.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:user.id,cookie:'yascai_session='+token,csrf};};
+  const actor=async(role:'HR'|'SUPERVISOR'|'EMPLOYEE'|'PAYROLL_REVIEWER'|'PRODUCTION')=>{const user=await prisma.user.create({data:{email:randomUUID()+'@attendance-demo.invalid',displayName:'DEMO/UNAPPROVED attendance '+role,active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:user.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:user.id,cookie:'yascai_session='+token,csrf};};
   const hr=await actor('HR'),employee=await actor('EMPLOYEE'),payroll=await actor('PAYROLL_REVIEWER'),production=await actor('PRODUCTION');
   const http=()=>request(app.getHttpServer());
   const get=(a:typeof hr,path:string)=>http().get('/api'+path).set('Cookie',a.cookie);

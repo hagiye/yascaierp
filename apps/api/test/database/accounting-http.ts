@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
@@ -15,7 +16,7 @@ export async function verifyAccountingHttp(databaseUrl:string,prisma:PrismaClien
  Module({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,validate:env=>validateEnvironment({...env,NODE_ENV:'test',DATABASE_URL:databaseUrl,WEB_ORIGIN:origin})}),AuthModule,AccountingModule]})(TestModule);
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try{
-  const actor=async(role:'FINANCE'|'ADMIN'|'PRODUCTION')=>{const u=await prisma.user.create({data:{email:randomUUID()+'@accounting-demo.invalid',displayName:'DEMO/UNAPPROVED accounting',active:true,developmentOnly:true}});await prisma.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {cookie:'yascai_session='+token,csrf};};
+  const actor=async(role:'FINANCE'|'ADMIN'|'PRODUCTION')=>{const u=await prisma.user.create({data:{email:randomUUID()+'@accounting-demo.invalid',displayName:'DEMO/UNAPPROVED accounting',active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});await prisma.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {cookie:'yascai_session='+token,csrf};};
   const finance=await actor('FINANCE'),admin=await actor('ADMIN'),production=await actor('PRODUCTION');
   const http=()=>request(app.getHttpServer());
   const post=(command:object,key=randomUUID(),who=finance)=>http().post('/api/accounting/commands').set('Cookie',who.cookie).set('Origin',origin).set('X-CSRF-Token',who.csrf).send({key,command});

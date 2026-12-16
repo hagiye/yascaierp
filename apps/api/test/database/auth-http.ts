@@ -1,4 +1,5 @@
-﻿import 'reflect-metadata';
+import { demoTenantOwnership } from './tenant-fixture.js';
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { Controller, Get, Module, Post } from '@nestjs/common';
@@ -31,7 +32,7 @@ export async function verifyAuthHttp(databaseUrl:string,prisma:PrismaClient){
   const password='DEMO/UNAPPROVED-test-password';const passwordHash=await hashPassword(password);
   const users=new Map<Role,string>();
   for(const role of ['MARKETING','PRODUCTION','QC_TECHNICIAN','QA_MANAGER','ADMIN','FINANCE'] as const){
-   const user=await prisma.user.create({data:{email:`${role.toLowerCase()}@auth-demo.invalid`,displayName:'DEMO/UNAPPROVED '+role,passwordHash,active:true,developmentOnly:true}});
+   const user=await prisma.user.create({data:{email:`${role.toLowerCase()}@auth-demo.invalid`,displayName:'DEMO/UNAPPROVED '+role,passwordHash,active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});
    await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});users.set(role,user.id);
   }
   const http=()=>request(app.getHttpServer());
@@ -54,10 +55,15 @@ export async function verifyAuthHttp(databaseUrl:string,prisma:PrismaClient){
   await http().post('/api/auth/login').set('Origin',origin).send({email:'admin@auth-demo.invalid',password,roles:['QA_MANAGER']}).expect(400);
   await http().post('/api/auth/login').set('Origin',origin).send({email:'admin@auth-demo.invalid',password:'wrong'}).expect(401);
   await http().post('/api/auth/login').set('Origin',origin).send({email:'unknown@auth-demo.invalid',password}).expect(401);
+  await prisma.user.create({data:{email:'unassigned@auth-demo.invalid',displayName:'DEMO/UNAPPROVED unassigned user',passwordHash,active:true,developmentOnly:true}});
+  await http().post('/api/auth/login').set('Origin',origin).send({email:'unassigned@auth-demo.invalid',password}).expect(401);
   for(const role of ['MARKETING','PRODUCTION','QC_TECHNICIAN','ADMIN','QA_MANAGER','FINANCE'] as const){
    const {session,cookie}=await signin(role);
    assert.deepEqual(session.user.permissions,permissionsForRoles([role]));
+   assert.deepEqual({companyId:session.activeScope?.companyId,branchId:session.activeScope?.branchId,departmentId:session.activeScope?.departmentId},demoTenantOwnership);
+   assert.equal(session.memberships.length,1);
    await http().get('/api/auth/me').set('Cookie',cookie).expect(200);
+   await http().get('/api/auth/me').set('Cookie',cookie).set('X-Yascai-Company-Id','00000000-0000-4000-8000-000000000099').expect(403);
    await http().get('/api/__auth_test/undeclared').set('Cookie',cookie).expect(403);
    const workspace=await http().get('/api/workspace').set('Cookie',cookie).expect(200);
    assert.equal(JSON.stringify(workspace.body).includes('Finance Approvals'),['ADMIN','FINANCE'].includes(role));
@@ -65,6 +71,9 @@ export async function verifyAuthHttp(databaseUrl:string,prisma:PrismaClient){
    await http().post('/api/__auth_test/finance').set('Cookie',cookie).set('Origin',origin).set('X-CSRF-Token',session.csrfToken).expect(role==='FINANCE'?201:403);
   }
   const signed=await signin('ADMIN');
+  const membershipRevoked=await signin('QC_TECHNICIAN');
+  await prisma.companyMembership.updateMany({where:{userId:users.get('QC_TECHNICIAN')!},data:{active:false,revokedAt:new Date()}});
+  await http().get('/api/auth/me').set('Cookie',membershipRevoked.cookie).expect(401);
   const digest=tokenHash(signed.cookie.split('=')[1]!);
   const saved=await prisma.authSession.findUniqueOrThrow({where:{tokenHash:digest}});
   assert.notEqual(saved.tokenHash,signed.cookie.split('=')[1]);

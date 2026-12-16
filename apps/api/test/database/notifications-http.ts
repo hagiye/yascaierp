@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
@@ -17,7 +18,7 @@ export async function verifyNotificationsHttp(databaseUrl:string,prisma:PrismaCl
  Module({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,validate:env=>validateEnvironment({...env,NODE_ENV:'test',DATABASE_URL:databaseUrl,WEB_ORIGIN:origin})}),AuthModule,OrdersModule]})(TestModule);
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try{
-  async function actor(roles:Role[]){const u=await prisma.user.create({data:{email:randomUUID()+'@notifications-demo.invalid',displayName:'DEMO/UNAPPROVED notification test',active:true,developmentOnly:true}});for(const role of roles)await prisma.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:u.id,cookie:'yascai_session='+token,csrf};}
+  async function actor(roles:Role[]){const u=await prisma.user.create({data:{email:randomUUID()+'@notifications-demo.invalid',displayName:'DEMO/UNAPPROVED notification test',active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});for(const role of roles)await prisma.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:u.id,cookie:'yascai_session='+token,csrf};}
   const qa=await actor(['QA_MANAGER']),other=await actor(['QC_TECHNICIAN']),prod=await actor(['PRODUCTION']),gm=await actor(['GENERAL_MANAGER']);
   const service=app.get(OrderNotifications),http=()=>request(app.getHttpServer());
   const get=(u:typeof qa,path='/notifications')=>http().get('/api'+path).set('Cookie',u.cookie);

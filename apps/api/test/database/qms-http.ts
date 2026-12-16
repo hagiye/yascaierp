@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ export async function verifyQmsHttp(databaseUrl:string,prisma:PrismaClient){
  Module({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,validate:env=>validateEnvironment({...env,NODE_ENV:'test',DATABASE_URL:databaseUrl,WEB_ORIGIN:origin})}),AuthModule,QmsModule]})(TestModule);
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try{
-  const actor=async(role:Role)=>{const u=await prisma.user.create({data:{email:randomUUID()+'@qms-demo.invalid',displayName:'DEMO/UNAPPROVED QMS',active:true,developmentOnly:true}});await prisma.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:u.id,cookie:'yascai_session='+token,csrf};};
+  const actor=async(role:Role)=>{const u=await prisma.user.create({data:{email:randomUUID()+'@qms-demo.invalid',displayName:'DEMO/UNAPPROVED QMS',active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});await prisma.roleAssignment.create({data:{userId:u.id,role,grantedById:u.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:u.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:u.id,cookie:'yascai_session='+token,csrf};};
   const qa=await actor('QA_MANAGER'),production=await actor('PRODUCTION'),qc=await actor('QC_TECHNICIAN'),admin=await actor('ADMIN');
   const http=()=>request(app.getHttpServer());
   const post=(command:object,who=qa,key=randomUUID())=>http().post('/api/quality-management/commands').set('Cookie',who.cookie).set('Origin',origin).set('X-CSRF-Token',who.csrf).send({key,command});

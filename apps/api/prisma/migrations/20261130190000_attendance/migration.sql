@@ -11,7 +11,6 @@ CREATE TYPE "CorrectionStatus" AS ENUM ('PENDING','APPROVED','REJECTED');
 CREATE TABLE "Employee" ("id" UUID NOT NULL DEFAULT gen_random_uuid(),"createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMPTZ(6) NOT NULL,"employeeCode" TEXT NOT NULL,"displayName" TEXT NOT NULL,"department" TEXT NOT NULL,"timezone" TEXT NOT NULL,"active" BOOLEAN NOT NULL DEFAULT true,"userId" UUID,CONSTRAINT "Employee_pkey" PRIMARY KEY ("id"),CONSTRAINT "Employee_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE RESTRICT);
 CREATE UNIQUE INDEX "Employee_employeeCode_key" ON "Employee"("employeeCode");
 CREATE UNIQUE INDEX "Employee_userId_key" ON "Employee"("userId");
-CREATE UNIQUE INDEX "Employee_userId_key" ON "Employee"("userId");
 CREATE INDEX "Employee_department_active_idx" ON "Employee"("department","active");
 
 CREATE TABLE "WorkShift" ("id" UUID NOT NULL DEFAULT gen_random_uuid(),"createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMPTZ(6) NOT NULL,"name" TEXT NOT NULL,"timezone" TEXT NOT NULL,"startTime" TEXT NOT NULL,"endTime" TEXT NOT NULL,"crossesMidnight" BOOLEAN NOT NULL,"lateGraceMinutes" INTEGER NOT NULL,"active" BOOLEAN NOT NULL DEFAULT true,CONSTRAINT "WorkShift_pkey" PRIMARY KEY ("id"));

@@ -53,6 +53,8 @@ See [Prompt 01 verification](docs/prompt-01-verification.md), [Prompt 02 verific
 
 ## Pilot handover
 
+The 16 December development migration repair is recorded in [migration verification](docs/migration-repair-verification.md): 30 migrations now replay cleanly and the backed-up local database was recovered with its original data preserved. Report execution and employee-registry permissions still fail their integration checks. See [build repair](docs/build-repair-verification.md) for the earlier compilation fixes.
+
 The Prompt 21 package is documented as a **non-production isolated pilot**:
 
 - [Pilot deployment](docs/deployment.md)

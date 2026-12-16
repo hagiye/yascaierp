@@ -1,3 +1,4 @@
+import { demoTenantOwnership } from './tenant-fixture.js';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID,randomBytes } from 'node:crypto';
@@ -19,7 +20,7 @@ export async function verifyCatalogHttp(databaseUrl:string,prisma:PrismaClient){
  Module({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,validate:env=>validateEnvironment({...env,NODE_ENV:'test',DATABASE_URL:databaseUrl,WEB_ORIGIN:origin})}),AuthModule,CatalogModule]})(TestModule);
  const app=await NestFactory.create(TestModule,{logger:false});app.setGlobalPrefix('api');await app.init();
  try {
-  async function actor(name:string,roles:Role[]){const user=await prisma.user.create({data:{email:name+'@catalog-demo.invalid',displayName:'DEMO/UNAPPROVED '+name,active:true,developmentOnly:true}});for(const role of roles)await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:user.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:user.id,cookie:'yascai_session='+token,csrf};}
+  async function actor(name:string,roles:Role[]){const user=await prisma.user.create({data:{email:name+'@catalog-demo.invalid',displayName:'DEMO/UNAPPROVED '+name,active:true,developmentOnly:true,companyMemberships:{create:demoTenantOwnership}}});for(const role of roles)await prisma.roleAssignment.create({data:{userId:user.id,role,grantedById:user.id}});const token=randomBytes(32).toString('hex'),csrf=randomBytes(32).toString('hex');await prisma.authSession.create({data:{userId:user.id,tokenHash:tokenHash(token),csrfToken:csrf,expiresAt:new Date(Date.now()+3600000)}});return {id:user.id,cookie:'yascai_session='+token,csrf};}
   const prod=await actor('production',['PRODUCTION']),qa=await actor('qa',['QA_MANAGER']),admin=await actor('admin',['ADMIN']),marketing=await actor('marketing',['MARKETING']),dual=await actor('dual',['PRODUCTION','QA_MANAGER']);
   const http=()=>request(app.getHttpServer());
   const post=(who:typeof prod,path:string,body:object)=>http().post('/api/products'+path).set('Cookie',who.cookie).set('Origin',origin).set('X-CSRF-Token',who.csrf).send(body);

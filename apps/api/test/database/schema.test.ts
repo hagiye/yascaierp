@@ -55,13 +55,16 @@ test('empty database migration and relational integrity (DEMO/UNAPPROVED fixture
       assert.equal(run.status, 0, 'Prisma CLI failed: ' + ((run.stderr ?? '') + (run.stdout ?? '')).replaceAll(testUrl.toString(), '[test database]'));
       return run.stdout;
     }
+    let migrated = false;
     await t.test('versioned migrations apply to an empty database and redeploy is idempotent', async () => {
       cli(['migrate', 'deploy']);
       assert.equal((await db!.query(`SELECT count(*)::int AS count FROM _prisma_migrations WHERE finished_at IS NOT NULL`)).rows[0].count, readdirSync('prisma/migrations',{withFileTypes:true}).filter(e=>e.isDirectory()).length);
       cli(['migrate', 'deploy']);
       cli(['migrate', 'status']);
       cli(['migrate', 'diff', '--from-config-datasource', '--to-schema', 'prisma/schema.prisma', '--exit-code']);
+      migrated = true;
     });
+    if (!migrated) return;
     prisma = new PrismaClient({ adapter: new PrismaPg({ options:'-c timezone=UTC',connectionString: testUrl.toString() }) });
     await t.test('controlled quality evidence, independent approvals and CAPA closure HTTP gates',async()=>{await verifyQmsHttp(testUrl.toString(),prisma!);});
     await t.test('Prisma sessions preserve UTC instants independently of database timezone',async()=>{
